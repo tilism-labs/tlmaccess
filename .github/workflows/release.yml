@@ -1,7 +1,7 @@
 # A v* tag builds the release with ci/release.sh on a GitHub-hosted runner and attests its provenance with GitHub's Sigstore
 # signing (free on a public repo). govulncheck must pass at the tagged commit first, and check.yml already passed there,
 # because a tag goes only on a commit of main. The release key (packaging/release.pub) never enters CI: hosts trust that
-# key and not the attestation, so the key's holder builds the same release with ci/release.sh, signs its lists offline
+# key and not the attestation, so the key's holder builds the same release with ci/release.sh, signs its lists outside CI
 # and makes the release. When that release exists, this job checks that its lists are this build's. When it does not,
 # the job makes a draft of the unsigned files for the holder.
 name: release
