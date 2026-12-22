@@ -9,7 +9,8 @@ whether the problem is still there.
 
 Please don't open a public issue or pull request for a vulnerability. Report it privately with GitHub's private
 vulnerability reporting: open the Security tab of
-[tilism-labs/tlmaccess](https://github.com/tilism-labs/tlmaccess) and choose "Report a vulnerability".
+[tilism-labs/tlmaccess](https://github.com/tilism-labs/tlmaccess) and choose "Report a vulnerability", or email
+security@tilism.dev.
 
 Please include:
 
