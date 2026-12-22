@@ -26,7 +26,7 @@ var installerSum string
 
 // InstallerBase is the URL that the installers and the releases are served under: an installer at InstallerBase/NAME, and
 // the newest release of a platform at InstallerBase/TARGET/.
-const InstallerBase = "https://get.tilism.example/server"
+const InstallerBase = "https://access.tilism.dev/download/server"
 
 // ErrNoInstaller is a build that pins no installer, which prints no install command.
 var ErrNoInstaller = errors.New("this Tilism Access is a development build, which pins no installer, so it has no install command to print")

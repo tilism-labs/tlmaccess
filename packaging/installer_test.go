@@ -235,7 +235,7 @@ func TestInstallerCopiesTheReleasesCapTargetsAndRequiredFiles(t *testing.T) {
 func TestInstallCommandIsTheContractsCommandForEachOS(t *testing.T) {
 	f := release.File{Name: "install-v0.2.0.sh", SHA256: strings.Repeat("9c41", 15) + "e07a"}
 	const (
-		fetch = `d=$(mktemp -d) && curl -fsSLo "$d/install" https://get.tilism.example/server/install-v0.2.0.sh && `
+		fetch = `d=$(mktemp -d) && curl -fsSLo "$d/install" https://access.tilism.dev/download/server/install-v0.2.0.sh && `
 		run   = `sudo sh "$d/install" --coordinator 'https://coord.example:8443' --pin 'it'\''s' --expect-account '9K3K-9CYS-05KH-GE7Z'`
 	)
 	for _, tt := range []struct{ goos, want string }{
