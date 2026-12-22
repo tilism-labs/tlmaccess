@@ -271,18 +271,17 @@ func call[Q, R any](ctx context.Context, s *svc.Service, tenant, header string, 
 // status is neither, nor is another service's answer.
 func callOn[C, Q, R any](ctx context.Context, s *svc.Service, tenant, header string, sign Signer,
 	newClient func(*connect.Client) C, method func(C, context.Context, *Q) (*R, error), req *Q) (*R, error) {
-	cc, tc, err := newConnectClient(s, tenant, header, sign)
+	cc, tc, err := newConnectClient(s, tenant, header, sign, dial.OneRequest())
 	if err != nil {
 		return nil, err
 	}
 	return send(ctx, cc, tc, newClient, method, req)
 }
 
-// send holds the call to [readauth.Life], closes its connection when it returns, and passes its error through
-// [quoteRemote].
+// send holds the call to [readauth.Life] and passes its error through [quoteRemote]. Its client is made with
+// [dial.OneRequest], so the call's connection closes when the call ends (TestACallLeavesNoConnectionOpen).
 func send[C, Q, R any](ctx context.Context, cc *connect.Client, tc *tokenClient, newClient func(*connect.Client) C,
 	method func(C, context.Context, *Q) (*R, error), req *Q) (*R, error) {
-	defer tc.next.CloseIdleConnections()
 	ctx, cancel := context.WithTimeout(ctx, readauth.Life)
 	defer cancel()
 	resp, err := method(newClient(cc), ctx, req)
@@ -305,7 +304,7 @@ func NewClient(s *svc.Service, tenant, header string, sign Signer) (*connect.Cli
 	return cc, err
 }
 
-func newConnectClient(s *svc.Service, tenant, header string, sign Signer) (*connect.Client, *tokenClient, error) {
+func newConnectClient(s *svc.Service, tenant, header string, sign Signer, opts ...dial.Option) (*connect.Client, *tokenClient, error) {
 	// A nil sign marks a tokenless call, which only [callTokenless] makes, so a call that must carry a token is refused
 	// here rather than sent without one.
 	if sign == nil {
@@ -315,7 +314,7 @@ func newConnectClient(s *svc.Service, tenant, header string, sign Signer) (*conn
 	if err != nil {
 		return nil, nil, fmt.Errorf("coordinator: %w", err)
 	}
-	hc, err := dial.Client(s)
+	hc, err := dial.Client(s, opts...)
 	if err != nil {
 		return nil, nil, fmt.Errorf("coordinator: %w", err)
 	}

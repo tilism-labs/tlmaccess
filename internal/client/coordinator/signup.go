@@ -94,7 +94,7 @@ func callTokenless[C, Q, R any](ctx context.Context, s *svc.Service, newClient f
 // carries no token, so a handle never travels beside one.
 func callUnder[C, Q, R any](ctx context.Context, s *svc.Service, handle string, newClient func(*connect.Client) C,
 	method func(C, context.Context, *Q) (*R, error), req *Q) (*R, error) {
-	hc, err := dial.Client(s)
+	hc, err := dial.Client(s, dial.OneRequest())
 	if err != nil {
 		return nil, fmt.Errorf("coordinator: %w", err)
 	}
