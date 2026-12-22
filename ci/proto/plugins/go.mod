@@ -10,6 +10,6 @@ tool (
 )
 
 require (
-	connectrpc.com/connect/v2 v2.1.0 // indirect
+	connectrpc.com/connect/v2 v2.2.0 // indirect
 	google.golang.org/protobuf v1.36.12 // indirect
 )
