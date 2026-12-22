@@ -60,11 +60,19 @@ const (
 
 type Option func(*options)
 
-type options struct{ clientKey *ecdsa.PrivateKey }
+type options struct {
+	clientKey  *ecdsa.PrivateKey
+	oneRequest bool
+}
 
 // WithClientKey presents a self-signed client certificate of key when the service asks for one. A rotated key takes
 // effect on the next handshake, because the certificate is made then and never stored.
 func WithClientKey(key *ecdsa.PrivateKey) Option { return func(o *options) { o.clientKey = key } }
+
+// OneRequest makes a [Client] for 1 request, whose connection closes when that request ends. Closing idle connections
+// after the call does not do it: the transport forgets the request's stream after the caller has read the answer, so a
+// close that comes first finds the connection busy and leaves it open for IdleConnTimeout.
+func OneRequest() Option { return func(o *options) { o.oneRequest = true } }
 
 // TLSConfig is the one way to get a configuration for s. It returns a new config each call and never one that accepts
 // an unpinned certificate.
@@ -350,6 +358,10 @@ func Client(s *svc.Service, opts ...Option) (*http.Client, error) {
 	if err != nil {
 		return nil, err
 	}
+	var o options
+	for _, opt := range opts {
+		opt(&o)
+	}
 	return &http.Client{
 		Transport: &originGuard{service: s, next: &http.Transport{
 			TLSClientConfig:     cfg,
@@ -358,6 +370,7 @@ func Client(s *svc.Service, opts ...Option) (*http.Client, error) {
 			DialContext:         (&net.Dialer{Timeout: dialTimeout, KeepAlive: 30 * time.Second}).DialContext,
 			TLSHandshakeTimeout: handshakeTimeout,
 			IdleConnTimeout:     90 * time.Second,
+			DisableKeepAlives:   o.oneRequest,
 		}},
 		CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
 	}, nil
