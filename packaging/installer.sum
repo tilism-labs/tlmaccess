@@ -1,2 +1,3 @@
-# Release prep writes here the line of the release's signed SHA256SUMS that names the installer (install-VERSION.sh).
-# Until then this file holds no line, and tlmaccess host install-command prints no command.
+# The line of the release's signed SHA256SUMS (ci/release.sh's github/SHA256SUMS) that names its installer, which
+# tlmaccess host install-command prints the command for. ci/release.sh refuses a build whose installer is not this one.
+06e2c6c42ec0d815d961ae0d4714fdc14ec78066660cdda35fa6f80144740c9a  install-v0.3.0.sh

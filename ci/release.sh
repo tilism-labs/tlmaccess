@@ -2,7 +2,7 @@
 # ci/release.sh build VERSION OUT, run in a clean checkout whose HEAD carries the tag VERSION (a local tag will do), builds
 # the release twice in the image that ci/build.Dockerfile pins, each with an empty build cache, and stops unless both are
 # the same bytes. OUT then holds 1 server release directory per target (internal/release) and github/, with the installer
-# and the Linux CLI. Nothing is signed: the release key's holder signs the 3 lists offline with
+# and the Linux CLI. Nothing is signed here: the release key's holder signs the 3 lists with
 #   ssh-keygen -Y sign -n tlmaccess-release -f KEY OUT/linux-amd64/SHA256SUMS OUT/linux-arm64/SHA256SUMS OUT/github/SHA256SUMS
 # ci/release.sh pack OUT then checks the signatures and tars each target directory into github/. A tarball is not in
 # github/SHA256SUMS, because the directory in it carries its own signed list.

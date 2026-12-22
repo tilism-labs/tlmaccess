@@ -1,3 +1,4 @@
-# The release key is pinned here at release prep (tilism/access#27). It is an ecdsa-sha2-nistp384 key, the only type that
-# release.Keys takes (ErrReleaseKeyType). Until then this file holds no key.
-# release.Keys refuses a file with no key (ErrNoReleaseKey), so verify-release and host add accept no release.
+# The release key (tlmaccess-release), an ecdsa-sha2-nistp384 key, the only type that release.Keys takes (ErrReleaseKeyType).
+# The installers, verify-release and host add accept a release only under the keys of this file. ci/release.sh signs nothing:
+# the key's holder signs each release's lists.
+ecdsa-sha2-nistp384 AAAAE2VjZHNhLXNoYTItbmlzdHAzODQAAAAIbmlzdHAzODQAAABhBIMc84qSPh1ZOSHoUSxkXD+iBGU02Fk8Meboxxp0R1N7u7UiZND4USo+YkantKeZL/XRIJdPuImfwd4LNfehK+Xj3z1cJZmrAdMUY7fj7TqQl/deKKxJrScJv5Zz+/IHrQ== tlmaccess-release

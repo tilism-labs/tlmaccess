@@ -19,7 +19,7 @@ import (
 var installerTemplate string
 
 // installerSum is the line of a release's signed SHA256SUMS that names the installer, so that the tlmaccess binary pins the
-// installer that its own release signed. Until release prep copies it here it holds only comments.
+// installer that its own release signed. ci/release.sh refuses a build whose installer is not the one named here.
 //
 //go:embed installer.sum
 var installerSum string
