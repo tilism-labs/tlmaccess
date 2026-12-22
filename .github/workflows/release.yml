@@ -1,8 +1,9 @@
-# A v* tag builds the release binaries on a GitHub-hosted runner and attests their provenance with GitHub's Sigstore
+# A v* tag builds the release with ci/release.sh on a GitHub-hosted runner and attests its provenance with GitHub's Sigstore
 # signing (free on a public repo). govulncheck must pass at the tagged commit first, and check.yml already passed there,
-# because a tag goes only on a commit of main. The release key (packaging/release.pub) never enters CI: hosts trust
-# that key and not the attestation, so the job makes a draft, and the owner signs SHA256SUMS offline and attaches the
-# signature before publishing it.
+# because a tag goes only on a commit of main. The release key (packaging/release.pub) never enters CI: hosts trust that
+# key and not the attestation, so the key's holder builds the same release with ci/release.sh, signs its lists offline
+# and makes the release. When that release exists, this job checks that its lists are this build's. When it does not,
+# the job makes a draft of the unsigned files for the holder.
 name: release
 on:
   push:
@@ -24,24 +25,28 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
-        with:
-          go-version-file: go.mod
-          cache: false
       - name: build
-        # The platforms are the Makefile's PLATFORMS, and darwin/arm64 for the CLI alone (CLI_PLATFORMS).
-        run: |
-          set -eu
-          b() { CGO_ENABLED=0 GOOS=${1%/*} GOARCH=${1#*/} go build -trimpath -ldflags=-buildid= -o "dist/${2}_${1%/*}_${1#*/}" "./cmd/$2"; }
-          for p in linux/amd64 linux/arm64 freebsd/amd64; do
-            for c in tlmaccess tlmaccess-apply tlmaccess-syncd tlmaccess-ca tlmaccess-approver; do b "$p" "$c"; done
-          done
-          b darwin/arm64 tlmaccess
-          (cd dist && sha256sum -- * > SHA256SUMS)
+        # The output goes outside the checkout, where an untracked file would stamp the build as modified.
+        run: ci/release.sh build "$GITHUB_REF_NAME" "$RUNNER_TEMP/dist"
       - uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
         with:
-          subject-checksums: dist/SHA256SUMS
-      - name: draft release
+          subject-path: |
+            ${{ runner.temp }}/dist/github/*
+            ${{ runner.temp }}/dist/linux-*/*
+      - name: compare with the release, or draft it
         env:
           GH_TOKEN: ${{ github.token }}
-        run: gh release create "$GITHUB_REF_NAME" --draft --verify-tag dist/*
+          GH_REPO: ${{ github.repository }}
+        run: |
+          set -eu
+          d=$RUNNER_TEMP/dist
+          if gh release view "$GITHUB_REF_NAME" >/dev/null 2>&1; then
+            gh release download "$GITHUB_REF_NAME" -D "$RUNNER_TEMP/got" -p SHA256SUMS -p 'tlmaccess-server-*.tar.gz'
+            cmp "$RUNNER_TEMP/got/SHA256SUMS" "$d/github/SHA256SUMS"
+            for t in linux-amd64 linux-arm64; do
+              tar -xzf "$RUNNER_TEMP/got/tlmaccess-server-$GITHUB_REF_NAME-$t.tar.gz" -C "$RUNNER_TEMP/got"
+              cmp "$RUNNER_TEMP/got/tlmaccess-server-$GITHUB_REF_NAME-$t/SHA256SUMS" "$d/$t/SHA256SUMS"
+            done
+          else
+            gh release create "$GITHUB_REF_NAME" --draft --verify-tag "$d"/github/*
+          fi
