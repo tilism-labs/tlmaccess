@@ -162,6 +162,23 @@ func (s *SyncSide) SyncConfig() (SyncConfig, error) {
 	return SyncConfig{}, fmt.Errorf("spool: %s: %w", SyncConfigName, err)
 }
 
+// NoCoordinator is whether enrol put etc/no-coordinator, root's, in place of sync.json, which says that this host has no
+// coordinator to fetch from.
+func (s *SyncSide) NoCoordinator() (bool, error) {
+	fd, err := openOwnedOptional(s.root, etcDir, s.l.RootUID, -1, etcMode)
+	if fd < 0 || err != nil {
+		return false, err
+	}
+	defer func() { _ = unix.Close(fd) }()
+	switch _, err := readRegular(fd, path.Base(NoCoordinatorName), s.l.RootUID, 0); {
+	case errors.Is(err, unix.ENOENT):
+		return false, nil
+	case err != nil:
+		return false, fmt.Errorf("spool: %s: %w", NoCoordinatorName, err)
+	}
+	return true, nil
+}
+
 // Applied reads outbox/applied.json, which apply replaces by rename, so it is always 1 whole report. A missing report
 // is an error that Is os.ErrNotExist.
 func (s *SyncSide) Applied() (wire.Sealed, error) {

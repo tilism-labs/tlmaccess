@@ -4,6 +4,7 @@ import (
 	"crypto/ecdsa"
 	"crypto/x509"
 	"encoding/pem"
+	"errors"
 	"fmt"
 	"net/netip"
 	"net/url"
@@ -66,10 +67,15 @@ func FromToken(rawURL, pin string) (*Service, error) {
 	return s, nil
 }
 
+// originAndPin is the parse of every URL and pin that New and FromToken take, from a token, a flag, an anchor or a config,
+// so it is the 1 place that refuses [LocalURL] ([ErrLocalFromOutside]). [LocalService] is the only way to that service.
 func originAndPin(rawURL, pin string) (*Service, error) {
 	canon, host, err := canonicalURL(rawURL)
 	if err != nil {
 		return nil, err
+	}
+	if canon == LocalURL {
+		return nil, ErrLocalFromOutside
 	}
 	p, err := ParsePin(pin)
 	if err != nil {
@@ -231,3 +237,25 @@ func truncate(s string) string {
 	}
 	return s
 }
+
+// LocalURL and LocalPin name the service of an account that runs with none: the owner's device answers its own calls from
+// files in its state directory. The .invalid name never resolves, so a call that misses the device's own answer fails
+// rather than reaching the network.
+const (
+	LocalURL = "https://local.invalid"
+	LocalPin = "sha256:0000000000000000000000000000000000000000000000000000000000000000"
+)
+
+// ErrLocalFromOutside is [LocalURL] in a token, a flag, an anchor or a config, where nothing may put it, so that no input
+// from outside can make an account or a server run with no service.
+var ErrLocalFromOutside = errors.New("local.invalid names an account that runs with no service, which only tlmaccess init owner --local and its backup make, and whose agents tlmaccess agent add makes on its device, so it is refused here")
+
+// LocalService is the service of an account that runs with none. Only init owner --local, a local backup and this device's
+// own stored state reach it, through [keys.LocalAccount]; every parse of a URL refuses it.
+func LocalService() *Service {
+	p, _ := ParsePin(LocalPin) // a constant in its 1 spelling
+	return &Service{url: LocalURL, pin: p, serverName: "local.invalid"}
+}
+
+// Local reports whether s is the service of an account that runs with none ([LocalURL]).
+func (s *Service) Local() bool { return s != nil && s.url == LocalURL }

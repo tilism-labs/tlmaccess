@@ -65,9 +65,17 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer, euid int)
 		Build:  version.BuildID(),
 		Log:    log,
 	})
-	if err != nil {
+	switch {
+	case errors.Is(err, syncd.ErrNoCoordinator):
+		log.Info("stopped", "why", syncd.ErrNoCoordinator.Error())
+		return noCoordinatorExit
+	case err != nil:
 		log.Error("cannot start", "err", err)
 		return 1
 	}
 	return 0
 }
+
+// noCoordinatorExit is the status of a sync that stops on a host with no coordinator, which tlmaccess-syncd.service
+// names in RestartPreventExitStatus and SuccessExitStatus, so that systemd neither restarts it nor counts it failed.
+const noCoordinatorExit = 64

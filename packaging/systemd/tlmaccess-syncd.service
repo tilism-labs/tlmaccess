@@ -8,6 +8,9 @@ Type=exec
 ExecStart=/usr/sbin/tlmaccess-syncd -base /var/lib/tlmaccess
 Restart=always
 RestartSec=5
+# 64 is sync's stop on a server with no coordinator (etc/no-coordinator), which is neither a failure nor a crash.
+RestartPreventExitStatus=64
+SuccessExitStatus=64
 User=tlmaccess
 Group=tlmaccess
 Environment=GOMEMLIMIT=24MiB GOMAXPROCS=2

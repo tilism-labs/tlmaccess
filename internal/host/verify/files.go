@@ -228,13 +228,14 @@ func DecodeApplying(ctx context.Context, v sigdoc.Verifier, b []byte) (Applying,
 }
 
 type enrolmentFile struct {
-	AdminKeys    []string `bundle:"admin_keys"`
-	BreakGlass   []string `bundle:"break_glass,omitempty"`
-	RecoveryKeys []string `bundle:"recovery_keys,omitempty"`
-	Server       string   `bundle:"server"`
-	Tenant       string   `bundle:"tenant"`
-	Threshold    uint64   `bundle:"threshold"`
-	Version      uint64   `bundle:"version,decimal"`
+	AdminKeys     []string `bundle:"admin_keys"`
+	BreakGlass    []string `bundle:"break_glass,omitempty"`
+	NoCoordinator bool     `bundle:"no_coordinator,omitempty"`
+	RecoveryKeys  []string `bundle:"recovery_keys,omitempty"`
+	Server        string   `bundle:"server"`
+	Tenant        string   `bundle:"tenant"`
+	Threshold     uint64   `bundle:"threshold"`
+	Version       uint64   `bundle:"version,decimal"`
 }
 
 // EncodeEnrolment is the bytes of state/enrolment.json. Whether the enrolment can anchor a document is [bundle.NewAnchor]'s
@@ -243,7 +244,7 @@ func EncodeEnrolment(e Enrolment) ([]byte, error) {
 	if e.Threshold < 0 { // backs up validate, which would see a negative threshold as the huge number that it wraps to
 		return nil, fmt.Errorf("verify: an enrolment threshold of %d is not a threshold", e.Threshold)
 	}
-	f := enrolmentFile{Server: e.Server, Tenant: e.Tenant, Threshold: uint64(e.Threshold), Version: e.Version,
+	f := enrolmentFile{Server: e.Server, Tenant: e.Tenant, Threshold: uint64(e.Threshold), Version: e.Version, NoCoordinator: e.NoCoordinator,
 		AdminKeys: authorizedLines(e.AdminKeys), BreakGlass: authorizedLines(e.BreakGlass), RecoveryKeys: authorizedLines(e.RecoveryKeys)}
 	if err := f.validate(); err != nil {
 		return nil, fmt.Errorf("verify: %w", err)
@@ -263,7 +264,7 @@ func DecodeEnrolment(b []byte) (Enrolment, error) {
 	if err != nil {
 		return Enrolment{}, err
 	}
-	e := Enrolment{Tenant: f.Tenant, Server: f.Server, Threshold: int(f.Threshold), Version: f.Version} //nolint:gosec // G115: the check above holds it to 16
+	e := Enrolment{Tenant: f.Tenant, Server: f.Server, Threshold: int(f.Threshold), Version: f.Version, NoCoordinator: f.NoCoordinator} //nolint:gosec // G115: the check above holds it to 16
 	if e.AdminKeys, err = lineKeys("admin key", f.AdminKeys); err != nil {
 		return Enrolment{}, err
 	}

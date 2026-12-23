@@ -110,6 +110,8 @@ func (f answerFile) answer() (Answer, error) {
 		return Answer{}, fmt.Errorf("%w: %s", ErrAnchor, err.Error())
 	}
 	switch {
+	case anchor.NoCoordinator:
+		return Answer{}, fmt.Errorf("%w: a join runs through a coordinator, and the anchor names none", ErrAnchor)
 	case anchor.Tenant != f.Tenant || anchor.Server != f.Server:
 		return Answer{}, fmt.Errorf("%w: the anchor's tenant and server are not the answer's", ErrAnchor)
 	case len(f.Labels) != len(anchor.AdminKeys):

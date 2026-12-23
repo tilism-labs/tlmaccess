@@ -31,6 +31,8 @@ func TestUnitsCarryEveryDirectiveTheHostDesignNames(t *testing.T) {
 		{syncd, "Service", "Type", "exec"},
 		{syncd, "Service", "Restart", "always"},
 		{syncd, "Service", "RestartSec", "5"},
+		{syncd, "Service", "RestartPreventExitStatus", "64"},
+		{syncd, "Service", "SuccessExitStatus", "64"},
 		{syncd, "Service", "Environment", "GOMEMLIMIT=24MiB GOMAXPROCS=2"},
 		{syncd, "Service", "ProtectSystem", "strict"},
 		{syncd, "Service", "ProtectHome", "yes"},
@@ -95,7 +97,7 @@ func TestUnitsCarryEveryDirectiveTheHostDesignNames(t *testing.T) {
 	// Sync's keys are a closed set, so that a key which runs a command as root, keeps it from running as its own user
 	// or makes it a different user cannot be added without this row failing.
 	syncServiceKeys := slices.Sorted(slices.Values([]string{
-		"Type", "ExecStart", "Restart", "RestartSec", "User", "Group", "Environment", "ProtectSystem", "ProtectHome", "PrivateTmp",
+		"Type", "ExecStart", "Restart", "RestartSec", "RestartPreventExitStatus", "SuccessExitStatus", "User", "Group", "Environment", "ProtectSystem", "ProtectHome", "PrivateTmp",
 		"PrivateDevices", "NoNewPrivileges", "CapabilityBoundingSet", "SystemCallFilter", "SystemCallFilter", "RestrictAddressFamilies", "MemoryMax",
 		"ReadWritePaths", "InaccessiblePaths", "ProtectKernelTunables", "ProtectKernelModules", "ProtectKernelLogs",
 		"ProtectControlGroups", "RestrictNamespaces", "LockPersonality", "MemoryDenyWriteExecute", "RestrictSUIDSGID", "ProtectProc",

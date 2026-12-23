@@ -189,6 +189,10 @@ func (h *host) commitJoin(ctx context.Context) error {
 	if err := h.store.SetEnrolment(ctx, state.EnrolmentOf(p.Anchor)); err != nil {
 		return err
 	}
+	// A join always names a coordinator, so once it is committed nothing may keep a no-coordinator marker stopping sync.
+	if err := h.spool.ClearNoCoordinator(); err != nil {
+		return fmt.Errorf("the server is enrolled, and its sync could not be started, which the next run does: %w", err)
+	}
 	if err := h.endJoin(ctx); err != nil {
 		return fmt.Errorf("the server is enrolled, and its pending join was not dropped, which the next run does: %w", err)
 	}

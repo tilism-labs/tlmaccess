@@ -11,6 +11,9 @@ import (
 // sync reads it every round.
 const SyncConfigName = "etc/sync.json"
 
+// NoCoordinatorName is the file that stands in for [SyncConfigName] on a host whose anchor names no coordinator.
+const NoCoordinatorName = "etc/no-coordinator"
+
 // SyncConfig is the part of the host's configuration that sync needs to reach the coordinator; only the CA is optional.
 // Tenant is the tenant's UUID, which sync sends on every call so that the coordinator finds the host by its tenant and
 // client key.

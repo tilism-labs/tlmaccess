@@ -78,13 +78,16 @@ type syncd struct {
 	// approved holds the IDs of the entries of outbox/approvals.json that the current coordinator answered, so that each
 	// certificate is posted until then. A restart loses it and posts the file again, which the coordinator answers DUPLICATE,
 	// STALE or WINDOW.
-	approved     map[string]bool
+	approved map[string]bool
+	// off is whether a round found that enrol has since said this host has no coordinator.
+	off          bool
 	afterReport  func()
 	roundStarted func(time.Time)
 }
 
-// Run is sync until ctx ends, which is a clean exit. It returns an error only when it cannot start: the spool is not as
-// installed, another sync holds it, or sync/key is not a usable key.
+// Run is sync until ctx ends, which is a clean exit. It returns [ErrNoCoordinator] on a host with no coordinator, and
+// another error only when it cannot start: the spool is not as installed, another sync holds it, or sync/key is not a
+// usable key.
 func Run(ctx context.Context, c Config) error { return run(ctx, c, defaultTiming) }
 
 func run(ctx context.Context, c Config, t timing) error {
@@ -93,6 +96,11 @@ func run(ctx context.Context, c Config, t timing) error {
 		return err
 	}
 	defer s.stop(w)
+	if s.noCoordinator() {
+		return ErrNoCoordinator
+	}
+	ctx, cancel := context.WithCancel(ctx)
+	defer cancel()
 	// The join's relay runs beside the rounds, because a host that joins has no sync.json for a round to start from, and
 	// its long poll would hold back a round's Fetch. It ends before stop closes the spool that it reads.
 	relayed := make(chan struct{})
@@ -101,8 +109,23 @@ func run(ctx context.Context, c Config, t timing) error {
 		newJoinRelay(s.side, c.Log, t).run(ctx)
 	}()
 	s.loop(ctx, w)
+	cancel()
 	<-relayed
+	if s.off {
+		return ErrNoCoordinator
+	}
 	return nil
+}
+
+// ErrNoCoordinator is sync's stop on a host whose enrolment names no coordinator. Its key, which the host's reports carry,
+// is made by then, and it has nothing to fetch from or report to.
+var ErrNoCoordinator = errors.New("this server has no coordinator, so sync has nothing to fetch and stays stopped")
+
+// noCoordinator is whether enrol put etc/no-coordinator in place of sync.json. A file that can't be read counts as none,
+// and sync runs on with no sync.json, which dials nothing, and says why in each round.
+func (s *syncd) noCoordinator() bool {
+	off, err := s.side.NoCoordinator()
+	return off && err == nil
 }
 
 // start opens and locks the spool, removes what a crashed sync left staged, loads the key, refuses a sync.json that it
@@ -152,6 +175,10 @@ func (s *syncd) loop(ctx context.Context, w *watch) {
 		}
 		e, err := s.round(ctx, w)
 		if ctx.Err() != nil {
+			return
+		}
+		if err != nil && s.noCoordinator() {
+			s.off = true
 			return
 		}
 		if err != nil {

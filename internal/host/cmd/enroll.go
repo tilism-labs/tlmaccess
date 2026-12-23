@@ -56,7 +56,7 @@ func enroll(ctx context.Context, e Env, args []string) error {
 		return err
 	}
 	en, cfg := state.EnrolmentOf(a), syncConfigOf(a)
-	if _, err := cfg.Encode(); err != nil {
+	if _, err := cfg.Encode(); err != nil && !a.NoCoordinator {
 		return err
 	}
 	facts, err := e.Facts()
@@ -92,7 +92,7 @@ func enroll(ctx context.Context, e Env, args []string) error {
 	if err := h.forgetOtherTenant(ctx, a.Tenant); err != nil {
 		return err
 	}
-	if err := h.spool.WriteSyncConfig(cfg); err != nil {
+	if err := h.writeSyncConfig(a, cfg); err != nil {
 		return err
 	}
 	key, err := reportKey(e.Paths.Etc, e.Run)
@@ -108,6 +108,9 @@ func enroll(ctx context.Context, e Env, args []string) error {
 		return err
 	}
 	if err := h.store.SetEnrolment(ctx, en); err != nil {
+		return err
+	}
+	if err := h.stopSync(a); err != nil {
 		return err
 	}
 	if rolledBack {
@@ -135,9 +138,37 @@ func answerEnrolled(e Env, judged EnrolFacts, en hostanchor.Enrolled) error {
 	return err
 }
 
+// syncConfigOf is the sync config of a, and the zero config for an anchor with no coordinator, which no sync reads.
 func syncConfigOf(a hostanchor.Anchor) spool.SyncConfig {
+	if a.NoCoordinator {
+		return spool.SyncConfig{}
+	}
 	return spool.SyncConfig{CoordinatorCA: a.CoordinatorCA, CoordinatorPin: a.Coordinator.Pin().String(),
 		CoordinatorURL: a.Coordinator.URL(), Server: a.Server, Tenant: a.Tenant}
+}
+
+// writeSyncConfig makes etc/sync.json hold cfg. An anchor with no coordinator writes nothing here: [host.stopSync] puts
+// etc/no-coordinator in its place once the enrolment is stored, so that an enroll that fails before then leaves the sync
+// of the enrolment that it would have replaced running.
+func (h *host) writeSyncConfig(a hostanchor.Anchor, cfg spool.SyncConfig) error {
+	if a.NoCoordinator {
+		return nil
+	}
+	return h.spool.WriteSyncConfig(cfg)
+}
+
+// stopSync puts etc/no-coordinator in place of etc/sync.json for an anchor with no coordinator, on which tlmaccess-syncd
+// stops for good once it has made the key that the host's reports carry. For an anchor with a coordinator it removes the file
+// that an earlier enrolment left. Enrol runs it after its commit point, so an enrol that stops before keeps the file as the
+// enrolment that stands needs it.
+func (h *host) stopSync(a hostanchor.Anchor) error {
+	if !a.NoCoordinator {
+		return h.spool.ClearNoCoordinator()
+	}
+	if err := h.spool.WriteNoCoordinator(); err != nil {
+		return fmt.Errorf("the server is enrolled with no coordinator, and its sync could not be stopped, so run enroll --again: %w", err)
+	}
+	return nil
 }
 
 // mayEnrol refuses en on an enrolled host without again, with another tenant or server than the enrolment, and on a host

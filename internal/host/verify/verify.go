@@ -107,6 +107,9 @@ type Enrolment struct {
 	// Version is the version of the head that the host enrolled at, which the first document may not be below. It is
 	// 0 for no floor.
 	Version uint64
+	// NoCoordinator is an enrolment whose anchor said it has no coordinator: no sync.json, and documents arrive only by push. A
+	// re-enrolment of an applied host compares it with the rest, so it can't be switched without enrolling afresh.
+	NoCoordinator bool
 }
 
 // State is the applied state that verification reads. An implementation reads from disk on every call and trusts nothing it

@@ -153,6 +153,9 @@ func TestDecodeAnswerRefusesEachRuleWithItsReason(t *testing.T) {
 		}, []error{bundle.ErrLimit}, nil},
 		{"an anchor whose admin key does not parse", func(f *answerFile) { f.Anchor.AdminKeys[0] = "ssh-ed25519 !AAA" }, []error{ErrAnchor}, bundle.ErrKey},
 		{"an anchor of another server", func(f *answerFile) { f.Anchor.Server = "web2" }, []error{ErrAnchor}, nil},
+		{"an anchor with no coordinator", func(f *answerFile) {
+			f.Anchor.NoCoordinator, f.Anchor.CoordinatorURL, f.Anchor.CoordinatorPin, f.Anchor.CoordinatorCA = true, "", "", ""
+		}, []error{ErrAnswer}, nil},
 		{"an anchor of another tenant", func(f *answerFile) { f.Anchor.Tenant = strings.Replace(testTenant, "6f", "7f", 1) }, []error{ErrAnchor}, nil},
 		{"a policy anchor of a threshold above 16", func(f *answerFile) { f.Policy.Threshold = 17 }, []error{ErrPolicyAnchor, policydoc.ErrQuorum}, nil},
 	} {

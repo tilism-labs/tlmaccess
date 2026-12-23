@@ -188,6 +188,10 @@ func TestAFirstDocumentUnderThePendingJoinEnrolsTheServer(t *testing.T) {
 		cut   bool
 	}{
 		{"a host with no enrolment", func(*rig) {}, false},
+		{"a host left with a no-coordinator marker", func(r *rig) {
+			r.mkdir(r.path("etc"), 0o755)
+			r.write(r.path("etc", "no-coordinator"), "")
+		}, false},
 		{"a rolled-back host with nothing applied, enrolled under another tenant", rolledBack, false},
 		{"a rolled-back host whose first run was cut before it ended the rollback", rolledBack, true},
 	} {
@@ -224,6 +228,9 @@ func TestAFirstDocumentUnderThePendingJoinEnrolsTheServer(t *testing.T) {
 			}
 			if off, err := r.store().RolledBack(t.Context()); err != nil || off {
 				t.Errorf("RolledBack after the commit = %v, %v; want false", off, err)
+			}
+			if exists(r.path("etc", "no-coordinator")) {
+				t.Error("the commit left etc/no-coordinator, on which sync stops, though the join names a coordinator")
 			}
 			if copied, keys := r.read(r.path("outbox", spool.RecordsDir, "2.json")), r.keys().Keys; copied != "" || len(keys) > 0 {
 				t.Errorf("after the commit, the old tenant's record copy is %q and %d delegate keys are held; want neither", copied, len(keys))

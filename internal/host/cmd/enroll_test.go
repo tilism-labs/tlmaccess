@@ -10,6 +10,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"regexp"
 	"slices"
 	"strings"
 	"testing"
@@ -24,6 +25,7 @@ import (
 	"github.com/tilism-labs/tlmaccess/internal/hostanchor"
 	"github.com/tilism-labs/tlmaccess/internal/tpmkey"
 	"github.com/tilism-labs/tlmaccess/internal/tpmkey/tpmtest"
+	"github.com/tilism-labs/tlmaccess/pkg/svc"
 )
 
 const (
@@ -97,6 +99,23 @@ func TestEnrollRefusesBeforeItWritesAnything(t *testing.T) {
 			func(t *testing.T) string { return anchorWith(t, func(a *hostanchor.Anchor) { a.Server = "web2" }) }, "another tenant or server"},
 		{"--again with another anchor on a host that has applied a document", func(r *rig) { r.withApplied() }, true,
 			func(t *testing.T) string { return anchorWith(t, newVersion) }, "needs the recovery path"},
+		{"--again with no coordinator on a host that has applied a document under one", func(r *rig) { r.withApplied() }, true,
+			func(t *testing.T) string {
+				return anchorWith(t, func(a *hostanchor.Anchor) { a.NoCoordinator, a.Coordinator = true, nil })
+			}, "needs the recovery path"},
+		{"--again with no coordinator under another tenant and the same admin keys", func(r *rig) { r.enrolled(testTenant) }, true,
+			func(t *testing.T) string {
+				return anchorWith(t, func(a *hostanchor.Anchor) { a.NoCoordinator, a.Coordinator, a.Tenant = true, nil, otherTenant })
+			}, "another tenant or server"},
+		{"an anchor whose coordinator is local.invalid", func(*rig) {}, false,
+			func(t *testing.T) string {
+				text := anchor(t, testTenant)
+				url := regexp.MustCompile(`"coordinator_url":"[^"]*"`)
+				if !url.MatchString(text) {
+					t.Fatal("the test anchor names no coordinator_url")
+				}
+				return url.ReplaceAllString(text, `"coordinator_url":"`+svc.LocalURL+`"`)
+			}, "local.invalid"},
 		{"a first enrol of a host that has applied a document", func(r *rig) { _ = os.Remove(r.withApplied().path("state", "enrolment.json")) }, false,
 			func(t *testing.T) string { return anchor(t, testTenant) }, "needs the recovery path"},
 		{"the old tenant's reports that cannot be removed, which leave the host unenrolled and with no report key", func(r *rig) {
@@ -439,6 +458,61 @@ func TestEnrollStopsBeforeItsCommitPointWhenTheTPMFailsOrTheKeysCannotBeBelieved
 			}
 		})
 	}
+}
+
+func TestAnEnrolWithNoCoordinatorThatStopsBeforeItsCommitPointLeavesTheOldSyncRunning(t *testing.T) {
+	r := newRig(t)
+	if code := r.run(anchor(t, testTenant), "enroll"); code != exitOK {
+		t.Fatalf("enroll exited %d: %s", code, r.errOut.String())
+	}
+	sync := r.read(r.path("etc", "sync.json"))
+	r.write(r.path("state", delegateKeysFile), "{")
+	local := anchorWith(t, func(a *hostanchor.Anchor) { a.NoCoordinator, a.Coordinator = true, nil })
+	if code := r.run(local, "enroll", "--again"); code != exitFail {
+		t.Fatalf("enroll --again exited %d, want 1 for a key file that does not decode", code)
+	}
+	if got := r.read(r.path("etc", "sync.json")); got != sync || r.read(r.path("etc", "no-coordinator")) != "" || fileExists(r.path("etc", "no-coordinator")) {
+		t.Errorf("the stopped enrol left sync.json %q and etc/no-coordinator; want the old sync.json and no marker", got)
+	}
+}
+
+func TestAnEnrolWithACoordinatorThatStopsBeforeItsCommitPointKeepsALocalServersSyncStopped(t *testing.T) {
+	r := newRig(t)
+	local := anchorWith(t, func(a *hostanchor.Anchor) { a.NoCoordinator, a.Coordinator = true, nil })
+	if code := r.run(local, "enroll"); code != exitOK {
+		t.Fatalf("enroll with no coordinator exited %d: %s", code, r.errOut.String())
+	}
+	r.write(r.path("state", delegateKeysFile), "{")
+	if code := r.run(anchor(t, testTenant), "enroll", "--again"); code != exitFail {
+		t.Fatalf("enroll --again exited %d, want 1 for a key file that does not decode", code)
+	}
+	if !fileExists(r.path("etc", "no-coordinator")) {
+		t.Error("the stopped enrol took etc/no-coordinator away while the enrolment with no coordinator stands")
+	}
+	must(t, os.Remove(r.path("state", delegateKeysFile)))
+	if code := r.run(anchor(t, testTenant), "enroll", "--again"); code != exitOK {
+		t.Fatalf("enroll --again exited %d: %s", code, r.errOut.String())
+	}
+	if fileExists(r.path("etc", "no-coordinator")) {
+		t.Error("the committed enrol with a coordinator left etc/no-coordinator, on which sync stops")
+	}
+}
+
+func TestARunOnAHostEnrolledWithACoordinatorClearsAStrayNoCoordinatorMarker(t *testing.T) {
+	r := newRig(t).enrolled(testTenant)
+	r.pipe = &fakePipeline{r: r}
+	r.write(r.path("etc", "no-coordinator"), "")
+	if code := r.run("", "run"); code != exitOK {
+		t.Fatalf("run exited %d: %s", code, r.errOut.String())
+	}
+	if fileExists(r.path("etc", "no-coordinator")) {
+		t.Error("the run left etc/no-coordinator on a host enrolled with a coordinator, so its sync stays stopped")
+	}
+}
+
+func fileExists(path string) bool {
+	_, err := os.Lstat(path)
+	return err == nil
 }
 
 func TestATenantChangeDiscardsTheDelegateKeys(t *testing.T) {

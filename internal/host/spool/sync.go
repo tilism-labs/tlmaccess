@@ -55,7 +55,8 @@ func (s *Spool) FetcherKey() ([]byte, error) {
 }
 
 // WriteSyncConfig makes etc/sync.json hold c, and leaves the file alone when it already does, so that sync, which
-// watches its mtime, is not woken for nothing. It refuses a config that [SyncSide.SyncConfig] would refuse.
+// watches its mtime, is not woken for nothing. It refuses a config that [SyncSide.SyncConfig] would refuse. It leaves
+// etc/no-coordinator alone, which [Spool.ClearNoCoordinator] removes once the enrolment with a coordinator is committed.
 func (s *Spool) WriteSyncConfig(c SyncConfig) error {
 	want, err := c.Encode()
 	if err != nil {
@@ -67,10 +68,12 @@ func (s *Spool) WriteSyncConfig(c SyncConfig) error {
 	}
 	defer func() { _ = unix.Close(fd) }()
 	name := path.Base(SyncConfigName)
-	if have, err := readRegular(fd, name, s.l.RootUID, int64(len(want))); err == nil && bytes.Equal(have, want) {
-		return nil
+	if have, err := readRegular(fd, name, s.l.RootUID, int64(len(want))); err != nil || !bytes.Equal(have, want) {
+		if err := writeAtomic(fd, name, want, configMode, s.l.RootUID, -1); err != nil {
+			return err
+		}
 	}
-	return writeAtomic(fd, name, want, configMode, s.l.RootUID, -1)
+	return syncDirFD(fd, etcDir)
 }
 
 // RemoveSyncConfig removes etc/sync.json and makes the removal durable, so that sync has no account to fetch from. A spool
@@ -81,5 +84,30 @@ func (s *Spool) RemoveSyncConfig() error {
 		return err
 	}
 	defer func() { _ = unix.Close(fd) }()
+	return errors.Join(unlinkFile(fd, path.Base(SyncConfigName)), syncDirFD(fd, etcDir))
+}
+
+// ClearNoCoordinator removes etc/no-coordinator, left by an earlier enrolment with no coordinator, on which sync would stop,
+// and makes the removal durable. A spool with no etc directory or no file is no error.
+func (s *Spool) ClearNoCoordinator() error {
+	fd, err := s.openOptional(s.root, etcDir, -1, etcMode)
+	if fd < 0 || err != nil {
+		return err
+	}
+	defer func() { _ = unix.Close(fd) }()
+	return errors.Join(unlinkFile(fd, path.Base(NoCoordinatorName)), syncDirFD(fd, etcDir))
+}
+
+// WriteNoCoordinator puts etc/no-coordinator, root's and empty, in place of etc/sync.json, for a host whose anchor names
+// no coordinator. Sync can't read the enrolment, so the file is how it knows it has no account to fetch from and stops.
+func (s *Spool) WriteNoCoordinator() error {
+	fd, err := s.ensureDir(s.root, etcDir, -1, etcMode)
+	if err != nil {
+		return err
+	}
+	defer func() { _ = unix.Close(fd) }()
+	if err := writeAtomic(fd, path.Base(NoCoordinatorName), nil, configMode, s.l.RootUID, -1); err != nil {
+		return err
+	}
 	return errors.Join(unlinkFile(fd, path.Base(SyncConfigName)), syncDirFD(fd, etcDir))
 }
