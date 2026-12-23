@@ -523,7 +523,10 @@ func tellUnpinned(w io.Writer, unpinned []string, addAgain []keyDocHost) {
 	default:
 		say(w, "To add %s again, so that they can report, go on for each of them:\n", joinAnd(again))
 	}
-	say(w, "  5. Run tlmaccess host remove NAME, reinstall Tilism Access on the server, which clears what it stored, and run tlmaccess host add NAME --target USER@HOST over ssh.\n")
+	// A server that has applied a grants document refuses to enrol again (access#339), and uninstall.sh keeps /etc/tlmaccess
+	// and /var/lib/tlmaccess, so a reinstall alone leaves it refusing. Step 5 names what has to go.
+	say(w, "  5. Run tlmaccess host remove NAME. A reinstall keeps the server's enrolment, so clear it at the server as root: note the accounts under \"created\" in /var/lib/tlmaccess/state/accounts.json, run tlmaccess-apply rollback and then uninstall.sh, and delete /etc/tlmaccess, /var/lib/tlmaccess and each account you noted, with its home.\n")
+	say(w, "  6. Install Tilism Access on the server again with tlmaccess host add NAME --target USER@HOST over ssh.\n")
 }
 
 // recovered ends a recovery in which every owed step returned nil: it retakes the locks, drops the sign-in methods that the owner picks ([Publisher.dropMethods]) and marks
