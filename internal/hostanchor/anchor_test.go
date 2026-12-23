@@ -103,6 +103,22 @@ func TestAnAnchorReadsBackAsItWasWritten(t *testing.T) {
 	}
 }
 
+func TestAnAnchorWithNoCoordinatorReadsBackAndOneThatLostItsCoordinatorIsNotWritten(t *testing.T) {
+	a := good(t)
+	a.Coordinator, a.NoCoordinator = nil, true
+	b, err := Encode(a)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got, err := Decode(b); err != nil || !got.NoCoordinator || got.Coordinator != nil {
+		t.Errorf("Decode = %+v, %v; want no coordinator", got, err)
+	}
+	a.NoCoordinator = false
+	if _, err := Encode(a); !errors.Is(err, ErrAnchor) {
+		t.Errorf("Encode of an anchor with neither = %v, want ErrAnchor", err)
+	}
+}
+
 func TestDecodeRefusesAnAnchorThatCannotEnrolAHost(t *testing.T) {
 	encoded := func(t *testing.T) string {
 		b, err := Encode(good(t))
@@ -131,6 +147,12 @@ func TestDecodeRefusesAnAnchorThatCannotEnrolAHost(t *testing.T) {
 			return strings.Replace(s, "https://coordinator.example.com", "http://coordinator.example.com", 1)
 		}},
 		{"a field that the format does not have", func(s string) string { return strings.Replace(s, `{`, `{"a":1,`, 1) }},
+		{"no_coordinator beside a coordinator", func(s string) string {
+			return strings.Replace(s, `"recovery_keys"`, `"no_coordinator":true,"recovery_keys"`, 1)
+		}},
+		{"no coordinator and no no_coordinator", func(s string) string {
+			return strings.Replace(s, `"coordinator_pin":"`+testPin+`","coordinator_url":"https://coordinator.example.com",`, "", 1)
+		}},
 		{"a coordinator root over 8 KiB that its pin names", withRoot(t, MaxCA+1)},
 		{"a coordinator root of 8,192 bytes or fewer that is over them as written", withRoot(t, MaxCA-100)},
 	} {

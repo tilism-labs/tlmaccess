@@ -158,6 +158,8 @@ The policy anchor is 1 object with exactly these fields, all required, and it ha
 | `threshold` | unsigned integer | required | 1 to the number of admin keys, and at most 15 | That head's `admin_threshold`. |
 | `version` | unsigned integer | required | 1 to 2^53 - 1 | That head's version. |
 
+A join runs through a coordinator, so a server MUST refuse an answer whose anchor has `no_coordinator` (bundle.md, "An owner with no coordinator"). (no vector: the corpus holds no answer; internal/hostanchor's tests cover it)
+
 It is an anchor at a version (policydoc.md, "An anchor at a version"). A policy anchor that breaks step 3 of policydoc.md's "A tenant's first document" MUST be refused with that step's refusal, `Limit`, `Key`, `Quorum` or `Invalid`. (no vector: the corpus holds no answer)
 
 The answer is at most 81,920 bytes, and a reader MUST refuse one over it with `Limit` before it reads any field or computes any tag. (no vector: the corpus holds no answer) Its other caps are those of this table, in place of the columns of canonical-form.md's "Limits", which defines each cap, and a reader MUST refuse an answer over any of them with `Limit`. (no vector: the corpus holds no answer)

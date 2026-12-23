@@ -39,8 +39,12 @@ type Anchor struct {
 	Threshold                int
 	BreakGlass, RecoveryKeys []ssh.PublicKey
 	// Version is the lowest version that the first grants document may have, 0 for none.
-	Version     uint64
-	Coordinator *svc.Service
+	Version uint64
+	// NoCoordinator is an account on no service: the owner pushes every document over ssh, and the host syncs with nothing.
+	// It is said by its own field and never by a missing coordinator, so an anchor that lost its coordinator is refused. Coordinator
+	// is then nil.
+	NoCoordinator bool
+	Coordinator   *svc.Service
 	// CoordinatorCA is the root certificate in PEM that a ca-sha256 pin names, "" for a leaf pin. sync.json carries it as
 	// given, since svc keeps only the parsed certificate.
 	CoordinatorCA string
@@ -50,8 +54,9 @@ type file struct {
 	AdminKeys      []string `bundle:"admin_keys"`
 	BreakGlass     []string `bundle:"break_glass,omitempty"`
 	CoordinatorCA  string   `bundle:"coordinator_ca,omitempty"`
-	CoordinatorPin string   `bundle:"coordinator_pin"`
-	CoordinatorURL string   `bundle:"coordinator_url"`
+	CoordinatorPin string   `bundle:"coordinator_pin,omitempty"`
+	CoordinatorURL string   `bundle:"coordinator_url,omitempty"`
+	NoCoordinator  bool     `bundle:"no_coordinator,omitempty"`
 	RecoveryKeys   []string `bundle:"recovery_keys,omitempty"`
 	Server         string   `bundle:"server"`
 	Tenant         string   `bundle:"tenant"`
@@ -112,6 +117,13 @@ func (f file) anchor() (Anchor, error) {
 	if _, err := bundle.NewAnchor(a.Tenant, a.Server, a.AdminKeys, a.Threshold, a.BreakGlass, a.RecoveryKeys, a.Version); err != nil {
 		return Anchor{}, err
 	}
+	if f.NoCoordinator {
+		if f.CoordinatorURL != "" || f.CoordinatorPin != "" || f.CoordinatorCA != "" {
+			return Anchor{}, errors.New("an anchor with no_coordinator names no coordinator")
+		}
+		a.NoCoordinator = true
+		return a, nil
+	}
 	coord, err := svc.New(f.CoordinatorURL, f.CoordinatorPin, f.CoordinatorCA, "")
 	if err != nil {
 		return Anchor{}, fmt.Errorf("coordinator: %w", err)
@@ -121,14 +133,17 @@ func (f file) anchor() (Anchor, error) {
 }
 
 func fileOf(a Anchor) (file, error) {
-	if a.Coordinator == nil {
-		return file{}, fmt.Errorf("%w: no coordinator", ErrAnchor)
+	if (a.Coordinator == nil) != a.NoCoordinator {
+		return file{}, fmt.Errorf("%w: an anchor names a coordinator or says it has none, and not both", ErrAnchor)
 	}
 	if a.Threshold < 0 {
 		return file{}, fmt.Errorf("%w: a threshold of %d is not a threshold", ErrAnchor, a.Threshold)
 	}
-	f := file{CoordinatorCA: a.CoordinatorCA, CoordinatorPin: a.Coordinator.Pin().String(), CoordinatorURL: a.Coordinator.URL(),
-		Server: a.Server, Tenant: a.Tenant, Threshold: uint64(a.Threshold), V: FormatVersion, Version: a.Version}
+	f := file{CoordinatorCA: a.CoordinatorCA, NoCoordinator: a.NoCoordinator, Server: a.Server, Tenant: a.Tenant,
+		Threshold: uint64(a.Threshold), V: FormatVersion, Version: a.Version}
+	if a.Coordinator != nil {
+		f.CoordinatorPin, f.CoordinatorURL = a.Coordinator.Pin().String(), a.Coordinator.URL()
+	}
 	f.AdminKeys, f.BreakGlass, f.RecoveryKeys = keyLines(a.AdminKeys), keyLines(a.BreakGlass), keyLines(a.RecoveryKeys)
 	return f, nil
 }

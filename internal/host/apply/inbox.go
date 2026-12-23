@@ -21,6 +21,9 @@ type Inbox struct {
 	Sync   spool.SyncConfig
 	Want   verify.Expect
 	Pushed *spool.Result
+	// NoSync is a host whose enrolment names no coordinator. Its owner pushes every document, so a run that was not pushed
+	// pulls nothing, where an empty Sync would fail the run.
+	NoSync bool
 }
 
 // inbox gives what sync delivered to the pipeline and renders the records that the host kept, then judges the refused records again under the applied document.
@@ -68,9 +71,11 @@ func (p *Pipeline) sink(in Inbox) inboxSink {
 func (p *Pipeline) pull(ctx context.Context, in Inbox, sink hostspool.Sink) error {
 	var pulled hostspool.Pulled
 	var err error
-	if in.Pushed != nil {
+	switch {
+	case in.Pushed != nil:
 		pulled, err = in.From.Deliver(ctx, p.mark, *in.Pushed, sink)
-	} else {
+	case in.NoSync:
+	default:
 		pulled, err = in.From.Pull(ctx, p.mark, in.Sync, sink)
 	}
 	p.report.Pulled, p.ahead = pulled, nil

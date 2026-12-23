@@ -534,6 +534,13 @@ place() {
 	fi
 }
 
+# no_coordinator is whether enrol put etc/no-coordinator in the spool, for an owner who runs with no coordinator. Sync has
+# nothing to fetch there and stops once it has made its key, so an upgrade leaves it stopped and says so.
+no_coordinator() {
+	[ -f "$BASE/etc/no-coordinator" ] || return 1
+	say "this server has no coordinator, so tlmaccess-syncd stays stopped"
+}
+
 # systemd_activate has install-units write the units that the binary carries and arm apply's triggers, which starts apply once,
 # and then restarts the CA when one runs, enables sync and restarts it, so that an upgrade runs the new build, and checks that
 # sync stays up.
@@ -546,6 +553,9 @@ systemd_activate() {
 	say "restarting tlmaccess-ca, if it runs"
 	systemctl try-restart tlmaccess-ca.service || die "tlmaccess-ca did not restart on the new binary; its log is journalctl -u tlmaccess-ca.service"
 
+	if no_coordinator; then
+		return
+	fi
 	systemctl enable tlmaccess-syncd.service
 	systemctl restart tlmaccess-syncd.service
 	# Past RestartSec=5 of the unit: a sync that crashes at start has been restarted by then.
@@ -564,9 +574,11 @@ sysvinit_activate() {
 	update-rc.d tlmaccess-syncd defaults
 	say "running tlmaccess-apply once"
 	timeout "$RUN_TIMEOUT" "$APPLY_DEST" run || die "tlmaccess-apply run failed; its output is above, and cron's runs log to syslog under the tag tlmaccess-apply"
-	"$INIT_DEST" restart
-	sleep 3
-	"$INIT_DEST" status >/dev/null 2>&1 || die "tlmaccess-syncd is not staying up; its log is in syslog under the tag tlmaccess-syncd"
+	if ! no_coordinator; then
+		"$INIT_DEST" restart
+		sleep 3
+		"$INIT_DEST" status >/dev/null 2>&1 || die "tlmaccess-syncd is not staying up; its log is in syslog under the tag tlmaccess-syncd"
+	fi
 	if [ -f "$CRON_PAUSED" ]; then
 		mv -f -- "$CRON_PAUSED" "$CRON_DEST"
 	fi

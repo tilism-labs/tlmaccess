@@ -154,6 +154,22 @@ func TestNewCanonicalisesTheOriginAndRefusesAnythingElse(t *testing.T) {
 	}
 }
 
+// Every parse of a URL refuses local.invalid, so no token, flag, anchor or config can name an account with no service, and
+// LocalService is the only way to that service.
+func TestEveryParseRefusesLocalInvalidAndOnlyLocalServiceMakesIt(t *testing.T) {
+	for _, in := range []string{LocalURL, LocalURL + ":443", LocalURL + "/"} {
+		if _, err := New(in, LocalPin, "", ""); !errors.Is(err, ErrLocalFromOutside) {
+			t.Errorf("New(%q) = %v, want ErrLocalFromOutside", in, err)
+		}
+		if _, err := FromToken(in, LocalPin); !errors.Is(err, ErrLocalFromOutside) {
+			t.Errorf("FromToken(%q) = %v, want ErrLocalFromOutside", in, err)
+		}
+	}
+	if s := LocalService(); !s.Local() || s.URL() != LocalURL || s.Pin().String() != LocalPin {
+		t.Errorf("LocalService() = %s %s, want the local service", s.URL(), s.Pin())
+	}
+}
+
 func TestNewChecksTheRootAgainstThePin(t *testing.T) {
 	rootPEM, rootDER := certPEM(t, true)
 	otherPEM, _ := certPEM(t, true)

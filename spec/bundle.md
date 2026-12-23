@@ -59,8 +59,9 @@ Every key line of an anchor, in `admin_keys`, `break_glass` and `recovery_keys`,
 | `admin_keys` | array of strings | required | 1 to 16, each a key line with no comment | The admin keys that sign the first document. |
 | `break_glass` | array of strings | optional | 1 to 16, each a key line with no comment | The `break_glass` keys that the first document names. Absent means the first document names none. |
 | `coordinator_ca` | string | optional | 1 PEM certificate, at most 8,192 bytes as written | The root certificate that a `ca-sha256` pin names, which is signed by its own key and may sign certificates. Absent means the pin is a leaf pin, and it is present only with a `ca-sha256` pin. |
-| `coordinator_pin` | string | required | a pin | The coordinator's TLS pin, of its leaf certificate or of its root. |
-| `coordinator_url` | string | required | an `https` origin | Where the host's sync process reaches the coordinator. |
+| `coordinator_pin` | string | required unless `no_coordinator` | a pin | The coordinator's TLS pin, of its leaf certificate or of its root. Absent only with `no_coordinator`. |
+| `coordinator_url` | string | required unless `no_coordinator` | an `https` origin | Where the host's sync process reaches the coordinator. Absent only with `no_coordinator`. |
+| `no_coordinator` | boolean | optional | the value true | The owner runs with no coordinator and sends the host every document over ssh ("An owner with no coordinator"). Absent means the host syncs with the coordinator that the 2 fields above name. |
 | `recovery_keys` | array of strings | optional | 1 to 4, each a key line with no comment | The `recovery_keys` that the first document names. Absent means the first document names none. |
 | `server` | string | required | server name | The server, as the first document names it. |
 | `tenant` | string | required | tenant ID (README.md, "Terms") | The tenant, as the first document names it. The host's sync process sends it on every call. |
@@ -70,7 +71,11 @@ Every key line of an anchor, in `admin_keys`, `break_glass` and `recovery_keys`,
 
 The 2 key lists are optional, and not required, because canonical form writes an empty list as absent (canonical-form.md), and absent means the same as in the grants document: no such key.
 
-A host MUST refuse an anchor for a host that has applied a document unless it records the same tenant, server, admin keys, threshold, break-glass keys, recovery keys and version as the enrolment it has, because the host verifies only its first document against the enrolment. It MUST refuse an anchor of another tenant or server than the enrolment it has, except on a host that a rollback left with no applied and no staged document, which enrols afresh as a host with no enrolment does. (no vector: both need the host's state; internal/host/cmd's tests cover them)
+A host MUST refuse an anchor for a host that has applied a document unless it records the same tenant, server, admin keys, threshold, break-glass keys, recovery keys, version and `no_coordinator` as the enrolment it has, because the host verifies only its first document against the enrolment. It MUST refuse an anchor of another tenant or server than the enrolment it has, except on a host that a rollback left with no applied and no staged document, which enrols afresh as a host with no enrolment does. (no vector: both need the host's state; internal/host/cmd's tests cover them)
+
+### An owner with no coordinator
+
+An owner may run with no coordinator, on 1 device that holds what a coordinator would and sends each server its documents over the owner's own ssh session. Such an anchor says so with `no_coordinator` and holds no `coordinator_url`, `coordinator_pin` or `coordinator_ca`. A host MUST refuse an anchor that has `no_coordinator` and any of those 3 fields, and MUST refuse one that has neither `no_coordinator` nor both `coordinator_url` and `coordinator_pin`, so that a missing field never reads as no coordinator. A join always runs through a coordinator, so a server MUST refuse an answer whose anchor has `no_coordinator` (hostjoin.md, "The answer"). A host enrolled with `no_coordinator` keeps no sync config. In its place enrol writes the spool file `etc/no-coordinator`, on which the sync process stops for good once it has made the key that the host's reports carry, and a run of apply that no push started reads no document. It sends no report to anyone: the owner's device reads the signed report that each push returns. Such a host takes no sync proof, because it has no sync keys. (no vector: the anchor is a host's input at enrolment and no corpus case holds one; internal/hostanchor's tests cover the refusals)
 
 ## The objects of a grants document
 

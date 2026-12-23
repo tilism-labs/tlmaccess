@@ -105,9 +105,19 @@ func (h *host) inbox(en verify.Enrolment, joining *state.PendingJoin) (*apply.In
 
 func (h *host) aim(in *apply.Inbox, en verify.Enrolment, joining *state.PendingJoin) error {
 	var cfg spool.SyncConfig
-	if joining != nil {
+	switch {
+	case joining == nil && en.NoCoordinator:
+		// An owner on no service pushes every document, so a run reads only what was pushed and syncs with nothing.
+		in.Sync, in.Want, in.NoSync = spool.SyncConfig{}, verify.Expect{Host: en.Server}, true
+		return nil
+	case joining != nil:
 		cfg = syncConfigOf(joining.Anchor)
-	} else {
+	default:
+		// An enrol with a coordinator that stopped between its commit and its marker step leaves sync stopped, so every
+		// pull of such a host clears the marker. Clearing one that is not there changes nothing.
+		if err := h.spool.ClearNoCoordinator(); err != nil {
+			return err
+		}
 		var err error
 		if cfg, err = h.spool.ReadSyncConfig(); err != nil {
 			return err
@@ -121,7 +131,7 @@ func (h *host) aim(in *apply.Inbox, en verify.Enrolment, joining *state.PendingJ
 	if err != nil {
 		return err
 	}
-	in.Sync, in.Want = cfg, verify.Expect{Aud: aud, Host: en.Server}
+	in.Sync, in.Want, in.NoSync = cfg, verify.Expect{Aud: aud, Host: en.Server}, false
 	return nil
 }
 
@@ -135,14 +145,14 @@ func (h *host) rejudge(ctx context.Context, in *apply.Inbox) {
 		return
 	case errors.Is(err, state.ErrNotEnrolled):
 		note(h.e, "the run's inbox writes no sync.json, since the pending join ended after the run began")
-		in.Sync = spool.SyncConfig{}
+		in.Sync, in.NoSync = spool.SyncConfig{}, false
 		return
 	case err == nil:
 		err = h.aim(in, en, joining)
 	}
 	if err != nil {
 		noteDanger(h.e, "the run's inbox writes no sync.json, since what the run applies under could not be read again: %v", err)
-		in.Sync = spool.SyncConfig{}
+		in.Sync, in.NoSync = spool.SyncConfig{}, false
 	}
 }
 

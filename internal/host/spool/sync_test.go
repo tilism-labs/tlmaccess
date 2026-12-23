@@ -195,3 +195,32 @@ func TestSyncConfigRefusesWhatSyncCannotUse(t *testing.T) {
 		t.Errorf("SyncConfig gave %v for a file with no URL, want ErrSyncConfig", err)
 	}
 }
+
+func TestWriteNoCoordinatorReplacesSyncConfigAndSyncReadsIt(t *testing.T) {
+	umask077(t)
+	f := newFixture(t).withSyncDir(t)
+	s := f.open(t)
+	ss := f.openSync(t)
+	if off, err := ss.NoCoordinator(); off || err != nil {
+		t.Fatalf("a spool with no etc directory reads as no coordinator: %v, %v", off, err)
+	}
+	if err := s.WriteSyncConfig(goodSyncConfig); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.WriteNoCoordinator(); err != nil {
+		t.Fatal(err)
+	}
+	if off, err := ss.NoCoordinator(); !off || err != nil {
+		t.Errorf("NoCoordinator = %v, %v after WriteNoCoordinator", off, err)
+	}
+	if _, err := ss.SyncConfig(); !errors.Is(err, os.ErrNotExist) {
+		t.Errorf("sync.json is still there beside etc/no-coordinator: %v", err)
+	}
+	// A later enrolment under a coordinator writes sync.json first and clears the marker after its commit point.
+	if err := errors.Join(s.WriteSyncConfig(goodSyncConfig), s.ClearNoCoordinator()); err != nil {
+		t.Fatal(err)
+	}
+	if off, err := ss.NoCoordinator(); off || err != nil {
+		t.Errorf("NoCoordinator = %v, %v after the marker was cleared", off, err)
+	}
+}
