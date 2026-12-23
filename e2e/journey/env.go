@@ -18,8 +18,9 @@ var inherited = []string{"PATH", "LANG"}
 const childTerm = "TERM=dumb"
 
 // passable are the only variables that a journey may pass to tlmaccess itself: SSH_ASKPASS and SSH_ASKPASS_REQUIRE for an
-// unattended passphrase, and SSH_AUTH_SOCK for the agent that the owner's own ssh asks.
-var passable = []string{"SSH_ASKPASS", "SSH_ASKPASS_REQUIRE", "SSH_AUTH_SOCK"}
+// unattended passphrase, SSH_AUTH_SOCK for the agent that the owner's own ssh asks, and TLMACCESS_AGENT_DIR for a 2nd agent
+// beside the owner, which takes the place of the agent directory under home.
+var passable = []string{"SSH_ASKPASS", "SSH_ASKPASS_REQUIRE", "SSH_AUTH_SOCK", "TLMACCESS_AGENT_DIR"}
 
 // fakeEnv names the variables that put a fake in place of a real component. A test process that holds one is refused
 // outright, because a journey that ran with a fake would pass without proving what it names.
@@ -60,9 +61,11 @@ func childEnv(environ []string, home string, extra []string) ([]string, error) {
 		"TLMACCESS_AGENT_DIR="+filepath.Join(home, "agent"),
 	)
 	for _, kv := range extra {
-		if name, _, ok := strings.Cut(kv, "="); !ok || !slices.Contains(passable, name) {
+		name, _, ok := strings.Cut(kv, "=")
+		if !ok || !slices.Contains(passable, name) {
 			return nil, fmt.Errorf("journey: the environment entry %s is not KEY=value of %s", canon.Quote([]byte(kv)), strings.Join(passable, " or "))
 		}
+		env = slices.DeleteFunc(env, func(set string) bool { return strings.HasPrefix(set, name+"=") })
 		env = append(env, kv)
 	}
 	return env, nil
