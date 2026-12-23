@@ -74,8 +74,8 @@ func Memory(limit string) Option {
 }
 
 // Start runs the image tagged tag as the container name, under init, with no network unless [OnNetwork] joins one and no
-// capability beyond Docker's default set, except CAP_SYS_PTRACE under sysvinit. A systemd container shares the VM's cgroup
-// namespace with the hierarchy read-write, because systemd as PID 1 makes its own cgroups.
+// capability beyond Docker's default set, except CAP_SYS_PTRACE under sysvinit and systemd. A systemd container shares the
+// VM's cgroup namespace with the hierarchy read-write, because systemd as PID 1 makes its own cgroups.
 func (l *Lab) Start(ctx context.Context, name, tag string, init Init, opts ...Option) (*Container, error) {
 	var args, mounts []string
 	for _, m := range startTmpfs {
@@ -85,7 +85,9 @@ func (l *Lab) Start(ctx context.Context, name, tag string, init Init, opts ...Op
 	}
 	switch init {
 	case Systemd:
-		args = append(args, "--cgroupns", "host", "-v", "/sys/fs/cgroup:/sys/fs/cgroup:rw")
+		// journald reads /proc/PID/exe for a line's _EXE, which the host's login proof matches on, and needs CAP_SYS_PTRACE
+		// for it as start-stop-daemon does below.
+		args = append(args, "--cgroupns", "host", "-v", "/sys/fs/cgroup:/sys/fs/cgroup:rw", "--cap-add", "SYS_PTRACE")
 	case OpenRC:
 	case Sysvinit:
 		// start-stop-daemon --exec reads /proc/PID/exe to tell sync's process from another, and root may read the link of a

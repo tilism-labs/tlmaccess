@@ -36,6 +36,10 @@ func TestChildEnvIsBuiltFromTheAllowlist(t *testing.T) {
 			append(slices.Clone(environ), "SSH_AUTH_SOCK=/run/user/1000/agent"), home, []string{"SSH_AUTH_SOCK=/work/agent.sock"},
 			append(slices.Clone(own), "SSH_AUTH_SOCK=/work/agent.sock"),
 		},
+		{
+			"puts a passed agent directory in place of the one under home", environ, home, []string{"TLMACCESS_AGENT_DIR=/work/agent2"},
+			append(slices.Clone(own[:len(own)-1]), "TLMACCESS_AGENT_DIR=/work/agent2"),
+		},
 		{"refuses a variable that is not passable", environ, home, []string{"HOME=/etc"}, nil},
 		{"refuses an entry without an equals sign", environ, home, []string{"noequals"}, nil},
 		{"refuses a relative home", environ, "home", nil, nil},

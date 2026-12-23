@@ -370,7 +370,12 @@ func awaitCode(ctx context.Context, codes <-chan string) (string, error) {
 func (j *agentJourney) grantAgentAccess() error { return j.editPolicy(withAgentAccess) }
 
 func (j *agentJourney) editPolicy(edit func([]byte) ([]byte, error)) error {
-	file := filepath.Join(journey.OwnerDir(j.home), policy.FileName)
+	return editPolicyAt(j.home, edit)
+}
+
+// editPolicyAt applies edit to policy.yaml of the owner whose home is home.
+func editPolicyAt(home string, edit func([]byte) ([]byte, error)) error {
+	file := filepath.Join(journey.OwnerDir(home), policy.FileName)
 	data, err := policy.ReadFile(file)
 	if err != nil {
 		return err
