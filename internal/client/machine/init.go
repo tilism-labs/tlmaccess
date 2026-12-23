@@ -271,9 +271,11 @@ type initFlags struct {
 	json        bool
 	recover     bool
 	recoverKey  string
+	recoverFrom string
 	app         *RecoverAppFlags
 	device      *DeviceJoinFlags
 	dropAccount bool
+	local       bool
 	signUp      *SignUpFlags
 	signin      *SigninJoinFlags
 }
@@ -504,8 +506,11 @@ func (f initFlags) appRecover() bool {
 }
 
 func (f *initFlags) valueFlag(name string) *string {
-	if name == "key" {
+	switch name {
+	case "key":
 		return &f.recoverKey
+	case "from":
+		return &f.recoverFrom
 	}
 	if p := f.key.flag(name); p != nil {
 		return p
@@ -547,6 +552,8 @@ func parseInit(args []string, inCall bool) (modes []Mode, fl initFlags, err erro
 			fl.json = true
 		case name == "drop-account" && !hasValue:
 			fl.dropAccount = true
+		case name == "local" && !hasValue:
+			fl.local = true
 		case name == "drop-carry" && !hasValue:
 			fl.appFlags().DropCarry = true
 		case name == "fresh-state" && !hasValue:
@@ -651,6 +658,10 @@ func parseInit(args []string, inCall bool) (modes []Mode, fl initFlags, err erro
 		fl.key.App = true
 	case fl.dropAccount:
 		refusals = []error{dropFormRefusal(modes, fl)}
+	case fl.local:
+		if !slices.Equal(modes, []Mode{Owner}) || fl != (initFlags{local: true}) {
+			refusals = []error{usageError("--local goes with owner and nothing else: tlmaccess init owner --local")}
+		}
 	case fl.signUp != nil:
 		refusals = []error{signUpFormRefusal(modes, fl)}
 	case fl.device != nil:
@@ -868,13 +879,15 @@ func confirmFlagsRefusal(modes []Mode, fl initFlags, tokens int) error {
 // repeat no value.
 func recoverRefusal(modes []Mode, fl initFlags) error {
 	switch {
-	case !fl.recover && fl.recoverKey != "":
-		return usageError("--key goes with --recover alone. Run tlmaccess help init for the forms")
+	case !fl.recover && (fl.recoverKey != "" || fl.recoverFrom != ""):
+		return usageError("--key and --from go with --recover alone. Run tlmaccess help init for the forms")
 	case !fl.recover:
 		return nil
 	case !slices.Equal(modes, []Mode{Owner}):
 		return usageError("--recover sets up an owner alone, with no other mode. Run tlmaccess help init for the forms")
-	case fl.recoverKey == "" || fl.confirm.set() < 3:
+	case fl.recoverFrom != "" && (fl.recoverKey == "" || fl.confirm.set() > 0):
+		return usageError("--recover --from BACKUP takes --key FILE, the recovery key's file, and no --confirm flag, because the backup names the account. Run tlmaccess help init for the forms")
+	case fl.recoverFrom == "" && (fl.recoverKey == "" || fl.confirm.set() < 3):
 		return usageError("--recover needs --key FILE, the backup key's file, and --confirm-tenant, --confirm-url and --confirm-pin, the account to recover. Run tlmaccess help init for the forms")
 	case fl.json:
 		return usageError("--recover prints no document without the app's flags, so --json is refused. Run tlmaccess help init for the forms")

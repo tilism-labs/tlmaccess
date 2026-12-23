@@ -20,6 +20,7 @@ import (
 	"github.com/tilism-labs/tlmaccess/internal/client/join"
 	"github.com/tilism-labs/tlmaccess/internal/client/keys"
 	"github.com/tilism-labs/tlmaccess/internal/client/localstate"
+	"github.com/tilism-labs/tlmaccess/internal/client/localstore"
 	"github.com/tilism-labs/tlmaccess/internal/client/machine"
 	"github.com/tilism-labs/tlmaccess/internal/client/policy"
 	"github.com/tilism-labs/tlmaccess/internal/client/policyarchive"
@@ -50,7 +51,19 @@ var errNoLostDevice = errors.New("you did not choose any of those devices as los
 // publishes the policy that drops the key of the lost device. Everything the coordination service says is held to what the
 // backup key signed, and nothing is written before the account is confirmed and the key passes its check.
 func (p Publisher) Recover(ctx context.Context, in machine.SetupInput) error {
-	acct, err := keys.AccountOf(in.Confirmed.Tenant, in.Confirmed.URL, in.Confirmed.Pin)
+	var backupStore []byte
+	var shown localstore.Backup
+	if in.RecoverFrom != "" {
+		raw, b, err := localstore.OpenBackup(in.RecoverFrom)
+		if err != nil {
+			return err
+		}
+		backupStore, shown, in.Confirmed = raw, b, machine.ConfirmedAccount{Tenant: b.Tenant, URL: svc.LocalURL, Pin: svc.LocalPin}
+	}
+	acct, err := keys.LocalAccount(in.Confirmed.Tenant), error(nil)
+	if backupStore == nil {
+		acct, err = keys.AccountOf(in.Confirmed.Tenant, in.Confirmed.URL, in.Confirmed.Pin)
+	}
 	if err != nil {
 		return fmt.Errorf("the account to recover: %w", err)
 	}
@@ -69,7 +82,11 @@ func (p Publisher) Recover(ctx context.Context, in machine.SetupInput) error {
 	// the first of them.
 	p.Admin.In = bufio.NewReader(p.Admin.In)
 	a := p.Admin
-	say(a.Err, "This recovers the account\n  tenant  %s\n  service %s\n  pin     %s\n", acct.Tenant, acct.URL, acct.Pin)
+	if backupStore != nil {
+		sayBackup(a.Err, acct.Tenant, shown)
+	} else {
+		say(a.Err, "This recovers the account\n  tenant  %s\n  service %s\n  pin     %s\n", acct.Tenant, acct.URL, acct.Pin)
+	}
 	switch yes, err := a.Confirm(bufio.NewReader(a.In), "Is that your account?"); {
 	case err != nil:
 		return err
@@ -83,6 +100,20 @@ func (p Publisher) Recover(ctx context.Context, in machine.SetupInput) error {
 	backup, err := names.KeyLine(key.Pub)
 	if err != nil {
 		return err
+	}
+	// The backup's store answers every call below that a service would, so it goes in place before the first, once the
+	// recovery key is shown to have signed it.
+	if backupStore != nil {
+		// A backup is restored only onto a fresh directory or a recovery of its own account, never over another account,
+		// which includes the same tenant at a service, before its store is written.
+		if have, err := keys.Load(in.Paths.Owner); err != nil {
+			return err
+		} else if _, err := have.CheckRecoverable(acct, backup); err != nil {
+			return err
+		}
+		if err := p.importBackup(ctx, in.Paths, backupStore, backup); err != nil {
+			return err
+		}
 	}
 	plan, err := p.recoverUnderLock(ctx, in, acct, service, key, backup)
 	if err != nil {
@@ -121,6 +152,31 @@ func (p Publisher) askAgain(err error) error {
 		return fmt.Errorf("%w. The recovery is not finished, and the device that you chose as lost could not be forgotten, so the rerun of tlmaccess init --recover with the same flags holds to it: %w", err, clearErr)
 	}
 	return fmt.Errorf("%w. The recovery is not finished: run tlmaccess init --recover again with the same flags, which asks again which device was lost", err)
+}
+
+// sayBackup shows what a backup holds before the owner confirms it: its age and policy version, and every pin that the
+// recovery will trust as the owner's own record, since a pin that someone changed in the file vouches for their machine.
+func sayBackup(w io.Writer, tenant string, b localstore.Backup) {
+	say(w, "This recovers the account %s, with no service, from your backup of %s, which holds version %d of your policy.\n",
+		tenant, b.Exported.Format("2006-01-02 15:04 UTC"), b.Version)
+	if len(b.Pins) == 0 {
+		say(w, "It pins no server.\n")
+	} else {
+		say(w, "It pins %s. Check each fingerprint against the server's own (%s) if the file was ever out of your hands. A server added after the backup is pinned by hand.\n",
+			strings.Join(b.Pins, ", "), hosts.KeyCommand)
+	}
+}
+
+// importBackup puts the backup raw in place under paths once it holds a list of the owner's keys that recovery signed.
+func (p Publisher) importBackup(ctx context.Context, paths localstate.Paths, raw []byte, recovery ssh.PublicKey) error {
+	v, err := p.verifier(ctx, paths)
+	if err != nil {
+		return err
+	}
+	if err := localstore.CheckBackup(ctx, raw, v, recovery); err != nil {
+		return err
+	}
+	return localstore.Import(ctx, paths.Owner, raw)
 }
 
 // unfinished says that the recovery goes on with the same command, and returns err.
@@ -292,7 +348,13 @@ func (p Publisher) surveyHead(ctx context.Context, paths localstate.Paths, backu
 	if err != nil {
 		return recoveryPlan{}, err
 	}
-	addAgain := p.hostsToAddAgain(ctx, pins, unpinned)
+	// A device with no service is pinned from its backup, so its servers are pinned and may still report under a document
+	// that only the lost device signed.
+	candidates := unpinned
+	if s.Local() {
+		candidates = hostNames(head.Doc())
+	}
+	addAgain := p.hostsToAddAgain(ctx, pins, candidates)
 	if err := s.MarkRemoving(stale...); err != nil {
 		return recoveryPlan{}, err
 	}
@@ -425,7 +487,7 @@ func (p Publisher) pinAndTell(ctx context.Context, c pinCall) ([]string, error) 
 		host string
 		err  error
 	}
-	var pinned, unpinned []string
+	var pinned, already, unpinned []string
 	var refused []refusal
 	for h := range c.head.Doc().Hosts.All() {
 		if err := ctx.Err(); err != nil {
@@ -433,8 +495,10 @@ func (p Publisher) pinAndTell(ctx context.Context, c pinCall) ([]string, error) 
 		}
 		c.name = h.Name
 		switch _, err := p.pinFromCert(ctx, c); {
-		case err == nil, errors.Is(err, ErrPinned):
+		case err == nil:
 			pinned = append(pinned, h.Name)
+		case errors.Is(err, ErrPinned):
+			already = append(already, h.Name)
 		default:
 			refused = append(refused, refusal{h.Name, err})
 			unpinned = append(unpinned, h.Name)
@@ -443,6 +507,9 @@ func (p Publisher) pinAndTell(ctx context.Context, c pinCall) ([]string, error) 
 	out := p.Admin.Out
 	if len(pinned) > 0 {
 		say(out, "Pinned %s from the certificates that your policy holds for them.\n", strings.Join(pinned, ", "))
+	}
+	if len(already) > 0 {
+		say(out, "This device pins %s already.\n", strings.Join(already, ", "))
 	}
 	if len(refused) > 0 {
 		say(out, "These servers are not pinned:\n")
@@ -491,12 +558,9 @@ func (p Publisher) hostsToAddAgain(ctx context.Context, c pinCall, candidates []
 	return again
 }
 
-// tellUnpinned ends a recovery with what the owner does about the servers that it did not pin, once for all of them. It prints
-// nothing when every server is pinned.
+// tellUnpinned ends a recovery with what the owner does about the servers that it did not pin and the servers to add again,
+// once for all of them. It prints nothing when every server is pinned and none is to be added again.
 func tellUnpinned(w io.Writer, unpinned []string, addAgain []keyDocHost) {
-	if len(unpinned) == 0 {
-		return
-	}
 	var again []string
 	for _, h := range addAgain {
 		again = append(again, h.name)
@@ -506,27 +570,33 @@ func tellUnpinned(w io.Writer, unpinned []string, addAgain []keyDocHost) {
 		}
 		say(w, "%s keeps your access rules and still lets you log in, but it can't report to Tilism Access until it is added again.\n", h.name)
 	}
-	if len(unpinned) == 1 {
+	step, next, goOn := "  1. ", "  2. ", "take these steps"
+	switch len(unpinned) {
+	case 0:
+	case 1:
 		say(w, "To pin %s, take these steps:\n", unpinned[0])
-	} else {
+	default:
 		say(w, "To pin %s, take these steps for each server:\n", joinAnd(unpinned))
 	}
-	say(w, "  1. Reach the server without tlmaccess: with its break-glass key if the account has one, otherwise at its console.\n")
-	say(w, "  2. Read the fingerprint of its host key there with %s.\n", hosts.KeyCommand)
-	say(w, "  3. Run tlmaccess host add NAME --fingerprint FP, which pins its ssh host key.\n")
-	say(w, "  4. Run tlmaccess login.\n")
+	if len(unpinned) > 0 {
+		say(w, "  1. Reach the server without tlmaccess: with its break-glass key if the account has one, otherwise at its console.\n")
+		say(w, "  2. Read the fingerprint of its host key there with %s.\n", hosts.KeyCommand)
+		say(w, "  3. Run tlmaccess host add NAME --fingerprint FP, which pins its ssh host key.\n")
+		say(w, "  4. Run tlmaccess login.\n")
+		step, next, goOn = "  5. ", "  6. ", "go on"
+	}
 	switch len(again) {
 	case 0:
 		return
 	case 1:
-		say(w, "To add %s again, so that it can report, go on:\n", again[0])
+		say(w, "To add %s again, so that it can report, %s:\n", again[0], goOn)
 	default:
-		say(w, "To add %s again, so that they can report, go on for each of them:\n", joinAnd(again))
+		say(w, "To add %s again, so that they can report, %s for each of them:\n", joinAnd(again), goOn)
 	}
 	// A server that has applied a grants document refuses to enrol again (access#339), and uninstall.sh keeps /etc/tlmaccess
-	// and /var/lib/tlmaccess, so a reinstall alone leaves it refusing. Step 5 names what has to go.
-	say(w, "  5. Run tlmaccess host remove NAME. A reinstall keeps the server's enrolment, so clear it at the server as root: note the accounts under \"created\" in /var/lib/tlmaccess/state/accounts.json, run tlmaccess-apply rollback and then uninstall.sh, and delete /etc/tlmaccess, /var/lib/tlmaccess and each account you noted, with its home.\n")
-	say(w, "  6. Install Tilism Access on the server again with tlmaccess host add NAME --target USER@HOST over ssh.\n")
+	// and /var/lib/tlmaccess, so a reinstall alone leaves it refusing. The first step names what has to go.
+	say(w, "%sRun tlmaccess host remove NAME. A reinstall keeps the server's enrolment, so clear it at the server as root: note the accounts under \"created\" in /var/lib/tlmaccess/state/accounts.json, run tlmaccess-apply rollback and then uninstall.sh, and delete /etc/tlmaccess, /var/lib/tlmaccess and each account you noted, with its home.\n", step)
+	say(w, "%sInstall Tilism Access on the server again with tlmaccess host add NAME --target USER@HOST over ssh.\n", next)
 }
 
 // recovered ends a recovery in which every owed step returned nil: it retakes the locks, drops the sign-in methods that the owner picks ([Publisher.dropMethods]) and marks
@@ -551,8 +621,11 @@ func (p Publisher) recovered(ctx context.Context, in machine.SetupInput, plan re
 	if err != nil {
 		return err
 	}
-	if err := p.terminalDropMethods(ctx, in.Paths, &s, recoveryKey); err != nil {
-		return p.unfinished(err)
+	// Sign-in methods are kept by the service, so an account with no service has none to drop.
+	if !s.Local() {
+		if err := p.terminalDropMethods(ctx, in.Paths, &s, recoveryKey); err != nil {
+			return p.unfinished(err)
+		}
 	}
 	s.LetGoMethods()
 	if err := keys.Saved(p.Admin.Err, keys.Save(in.Paths.Owner, s)); err != nil {

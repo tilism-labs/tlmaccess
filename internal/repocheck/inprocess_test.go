@@ -230,7 +230,7 @@ var callUsesAllowed = allowUses(map[string][]string{
 		"internal/client/cmdtab/hostremovecmd.go hostRemoveHandler os.Environ",
 		"internal/client/cmdtab/logincmd.go loginHandler os.Executable",
 		"internal/client/cmdtab/consolecmd.go consoleOver os/signal.NotifyContext",
-		"internal/client/cmdtab/pushcmd.go hostPushHandler os.Environ",
+		"internal/client/cmdtab/hostcmds.go hostAddHandler os.Executable",
 		"internal/client/cmdtab/pushcmd.go hostPushHandler os.Executable",
 		"internal/client/cmdtab/requestcmds.go keepApproval os.Executable",
 		"internal/client/cmdtab/scancmds.go scanHandler os.Environ",
@@ -273,6 +273,9 @@ var callUsesAllowed = allowUses(map[string][]string{
 		"internal/client/publish/later.go Publisher.verifier path/filepath.Abs",
 	},
 	refusedAt("internal/client/readagent/start.go StartAt"): {"internal/client/readagent/start.go launch os/exec.CommandContext"},
+	refusedAt("internal/client/cmdtab/localafter.go Call.afterLocal"): {
+		"internal/client/cmdtab/localafter.go Call.afterLocal os.Executable", "internal/client/cmdtab/localafter.go Call.pusher os.Environ",
+	},
 	refusedAt("internal/client/secretstore/systemdcreds.go systemdCreds.run"): {
 		"internal/client/secretstore/systemdcreds.go systemdCreds.run os/exec.CommandContext",
 		"internal/client/secretstore/systemdcreds.go systemdCreds.run os.Environ",

@@ -1,6 +1,8 @@
 package keys
 
 import (
+	"encoding/json"
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -11,6 +13,7 @@ import (
 	"github.com/tilism-labs/tlmaccess/internal/client/localstate"
 	"github.com/tilism-labs/tlmaccess/internal/signer/signertest"
 	"github.com/tilism-labs/tlmaccess/pkg/policydoc"
+	"github.com/tilism-labs/tlmaccess/pkg/svc"
 )
 
 func TestSetupWaitsListsWhatOwnerSetupLacksInFixedOrder(t *testing.T) {
@@ -211,6 +214,63 @@ func TestLoadRefusesAStateThatThisTilismDoesNotRead(t *testing.T) {
 				t.Errorf("Load = %v, want the state", err)
 			case tc.wantText != "" && (err == nil || !strings.Contains(err.Error(), tc.wantText)):
 				t.Errorf("Load = %v, want %s", err, tc.wantText)
+			}
+		})
+	}
+}
+
+// A release from before accounts with no service reads only version 1 and refuses a later one, so a local state is
+// version 2 and a managed state stays version 1.
+func TestALocalStateIsVersion2SoAnOlderReleaseRefusesItAndAManagedOneStaysVersion1(t *testing.T) {
+	for _, tc := range []struct {
+		name, url string
+		want      int
+	}{{"no service", svc.LocalURL, localStateVersion}, {"a service", accountURL, stateVersion}} {
+		dir := t.TempDir()
+		if err := Save(dir, State{Tenant: accountTenant, CoordinatorURL: tc.url, CoordinatorPin: svc.LocalPin}); err != nil {
+			t.Fatal(err)
+		}
+		if got, err := Load(dir); err != nil || got.Version != tc.want {
+			t.Errorf("a state at %s saved as version %d (%v), want %d", tc.name, got.Version, err, tc.want)
+		}
+	}
+	for _, raw := range []string{
+		fmt.Sprintf(`{"version":2,"keys":[],"tenant":%q,"coordinator_url":%q,"coordinator_pin":%q}`, accountTenant, accountURL, svc.LocalPin),
+		fmt.Sprintf(`{"version":3,"keys":[],"tenant":%q,"coordinator_url":%q,"coordinator_pin":%q}`, accountTenant, svc.LocalURL, svc.LocalPin),
+	} {
+		if _, err := parseState([]byte(raw)); !errors.Is(err, ErrNewerState) {
+			t.Errorf("parseState(%s) = %v, want %v", raw, err, ErrNewerState)
+		}
+	}
+}
+
+// Every reader of the owner state gets its mode already checked against the stored head, so a state edited into local
+// mode over a managed head stops every command.
+func TestLoadRefusesAStateWhoseModeDisagreesWithTheStoredHead(t *testing.T) {
+	for _, tc := range []struct {
+		name, stateURL, headURL string
+		want                    error
+	}{
+		{"no service over a head with no coordinator", svc.LocalURL, "", nil},
+		{"a service over a head that names it", accountURL, accountURL, nil},
+		{"no service over a head that names a coordinator", svc.LocalURL, accountURL, ErrModesDisagree},
+		{"a service over a head with no coordinator, which coordinator_url's being optional allows", accountURL, "", nil},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			dir := t.TempDir()
+			if err := Save(dir, State{Tenant: accountTenant, CoordinatorURL: tc.stateURL, CoordinatorPin: svc.LocalPin}); err != nil {
+				t.Fatal(err)
+			}
+			doc := fmt.Sprintf(`{"services":{"coordinator_url":%q}}`, tc.headURL)
+			raw, err := json.Marshal(policydoc.Saved{Version: 1, Signed: policydoc.Signed{Doc: []byte(doc)}})
+			if err != nil {
+				t.Fatal(err)
+			}
+			if err := localstate.WriteFile(filepath.Join(dir, localstate.FollowerFile), raw); err != nil {
+				t.Fatal(err)
+			}
+			if _, err := Load(dir); !errors.Is(err, tc.want) {
+				t.Fatalf("Load = %v, want %v", err, tc.want)
 			}
 		})
 	}

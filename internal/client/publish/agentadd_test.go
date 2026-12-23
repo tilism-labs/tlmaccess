@@ -48,7 +48,7 @@ func agentWorldOn(t *testing.T, w *world) *agentWorld {
 func (w *agentWorld) add(t *testing.T, name, keyLine, answer string) error {
 	t.Helper()
 	w.admin.In = strings.NewReader(answer)
-	return w.publisher().publishAgent(t.Context(), w.paths, name, keyLine)
+	return w.publisher().publishAgent(t.Context(), w.paths, name, keyLine, "", "the code matched")
 }
 
 func (w *agentWorld) file(t *testing.T) []byte {

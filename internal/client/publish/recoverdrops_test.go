@@ -112,7 +112,7 @@ func TestTheDropsAddNoKeyWhateverPolicyYamlAndTheStateStage(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if data, err = policy.AddAgent(data, "rogue", newKeyLine(t)); err != nil {
+	if data, err = policy.AddAgent(data, "rogue", newKeyLine(t), ""); err != nil {
 		t.Fatal(err)
 	}
 	if err := os.WriteFile(file, data, 0o600); err != nil { //nolint:gosec // G703: a file of the test world

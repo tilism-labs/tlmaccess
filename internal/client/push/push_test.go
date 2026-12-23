@@ -359,6 +359,57 @@ func TestHostPushRunsNoSSHUnderTheOwnerLock(t *testing.T) {
 	mu.Unlock()
 }
 
+// A local push names every server that doesn't run the newest grants held for it, and gives the reset only to 1 that answered
+// that it runs a document this device doesn't hold and counted 1 that it was sent as stale or refused. A server that runs an
+// older held document, answered only deferred, or was sent nothing may still take another push.
+func TestALocalPushNamesTheServersBehindAndResetsOnlyThoseAhead(t *testing.T) {
+	w := newWorld(t, "ahead", "current", "older", "deferred", "unread")
+	hashOf := func(version uint64) string { return fmt.Sprintf("sha256:%064x", version) }
+	answer := func(code uint32, applied, grants string) []reply {
+		return []reply{answerOf(code, `{"applied":"`+applied+`","dangers":0,"grants":`+grants+`,"records":{},"refused":[],"unread":0,"v":1}`)}
+	}
+	for name, script := range map[string][]reply{
+		"ahead":    answer(1, hashOf(9), `{"stale":2}`),
+		"current":  answer(0, hashOf(2), `{"accepted":1,"stale":1}`),
+		"older":    answer(1, hashOf(1), `{"refused":1,"stale":1}`),
+		"deferred": answer(1, hashOf(9), `{"deferred":2}`),
+	} {
+		server, ok := w.servers[name]
+		if !ok || server == nil {
+			t.Fatalf("no server %s", name)
+		}
+		server.script = script
+	}
+	chain := held.Chain{Grants: []held.Document{document(t, 1, 1000), document(t, 2, 1000)}}
+	p := w.pusher()
+	p.Local = true
+	in, err := w.prepare(p, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for i := range in.targets {
+		in.targets[i].chain = chain
+		if in.targets[i].name == "unread" {
+			in.targets[i].loadErr = errors.New("the held files can't be read")
+		}
+	}
+	w.out.Reset()
+	if err := p.deliver(t.Context(), in); !errors.Is(err, ErrNeedsLook) {
+		t.Errorf("host push = %v, want %v", err, ErrNeedsLook)
+	}
+	out := w.out.String()
+	for _, want := range []string{"ahead, deferred, older, unread don't run your current policy", "ahead runs a policy that this device doesn't hold"} {
+		if !strings.Contains(out, want) {
+			t.Errorf("the output is %q, want it to hold %q", out, want)
+		}
+	}
+	for _, name := range []string{"current", "older", "deferred", "unread"} {
+		if strings.Contains(out, name+" runs a policy that this device doesn't hold") || strings.Contains(out, ", "+name+" runs a policy") {
+			t.Errorf("the output gives %s the reset: %q", name, out)
+		}
+	}
+}
+
 func TestHostPushCases(t *testing.T) {
 	refusedAnswer := answerOf(1, `{"applied":"","dangers":1,"grants":{"refused":1},"records":{},"refused":["REFUSAL_CHAIN"],"unread":0,"v":1}`)
 	tests := []struct {

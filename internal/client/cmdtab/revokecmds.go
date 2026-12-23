@@ -18,6 +18,12 @@ func agentRevokeHandler(ctx context.Context, c *Call) error {
 	if len(c.Args) != 1 {
 		return &ExitError{ExitUsage, errors.New("agent revoke takes 1 agent name. Run tlmaccess help agent revoke for its form")}
 	}
+	quoted := canon.Quote([]byte(c.Args[0]))
+	// An offline revocation leaves the agent in the head that host push sends, which on an account with no service is what
+	// trusts the agent's CA key, and that account has no service to be down.
+	if c.Has("offline") && c.local() {
+		return &ExitError{ExitUsage, fmt.Errorf("agent revoke --offline is for a coordination service that is down, and this device runs without one. Run tlmaccess agent revoke %s", quoted)}
+	}
 	p := publish.Publisher{Admin: c.adminFor(), Life: publish.DefaultLife}
 	var err error
 	if c.Has("offline") {
@@ -25,8 +31,11 @@ func agentRevokeHandler(ctx context.Context, c *Call) error {
 	} else {
 		err = p.RevokeAgent(ctx, c.Args[0])
 	}
-	quoted := canon.Quote([]byte(c.Args[0]))
-	return lookAfterRecord(err, "the agent "+quoted, "tlmaccess agent revoke "+quoted+" again, which posts the record again and publishes")
+	next := "tlmaccess agent revoke " + quoted + " again, which posts the record again and publishes"
+	if errors.Is(err, publish.ErrHeadHoldsAgent) {
+		next = "tlmaccess publish, which publishes the policy without the agent"
+	}
+	return lookAfterRecord(err, "the agent "+quoted, next)
 }
 
 // terminalKeyRevoke refuses a LABEL that lacks the grammar of a key's name ([checkKeyLabel]) with exit 2 before any state is

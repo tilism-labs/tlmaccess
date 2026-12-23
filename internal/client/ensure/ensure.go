@@ -210,6 +210,22 @@ func goodCertificate(state string, now time.Time) (*ssh.Certificate, bool) {
 	return cert, true
 }
 
+// Reached is the servers that the owner's login certificate in state names while [goodCertificate] holds it good, which a
+// session reaches with no new signature. A certificate that is missing or not good reaches none.
+func Reached(state string, now time.Time) map[string]bool {
+	out := map[string]bool{}
+	cert, ok := goodCertificate(state, now)
+	if !ok {
+		return out
+	}
+	for _, p := range cert.ValidPrincipals {
+		if _, server, found := strings.Cut(p, "@"); found {
+			out[server] = true
+		}
+	}
+	return out
+}
+
 // recordIs is whether the record of the head is exactly the one that [login.SignAndStore] writes for h. Anything else is not, so
 // it only ever leads to a read of the head.
 func (in Input) recordIs(h keys.Head) bool {

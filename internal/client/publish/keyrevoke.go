@@ -122,11 +122,7 @@ func (p Publisher) revokeKeyBefore(ctx context.Context, label string, next []str
 // [ErrHeadHoldsKey] and an unreadable head is an error too; both are [AfterRecord] ones and the key stays marked.
 func (p Publisher) doneIfHeadLacks(ctx context.Context, revoked, label string) error {
 	quoted := canon.Quote([]byte(label))
-	var head policydoc.Parsed
-	err := p.Admin.LockedState(func(paths localstate.Paths, s *keys.State) (err error) {
-		head, err = p.StateHead(ctx, paths, *s)
-		return err
-	})
+	head, err := p.storedHead(ctx)
 	if err != nil {
 		say(p.Admin.Out, "%s", readsUntilHead)
 		return AfterRecordError{Err: fmt.Errorf("the publish ended, but the head could not be read to see that it lacks the key %s: %w", quoted, err)}
@@ -139,6 +135,15 @@ func (p Publisher) doneIfHeadLacks(ctx context.Context, revoked, label string) e
 	}
 	say(p.Admin.Out, "Published the policy without the key %s and the read key of its device. Hosts stop trusting the key when they apply it, and tlmaccess status shows the hosts that have.\n", quoted)
 	return nil
+}
+
+// storedHead is the head that this device stored, read under the owner lock.
+func (p Publisher) storedHead(ctx context.Context) (head policydoc.Parsed, err error) {
+	err = p.Admin.LockedState(func(paths localstate.Paths, s *keys.State) (err error) {
+		head, err = p.StateHead(ctx, paths, *s)
+		return err
+	})
+	return head, err
 }
 
 // revokeKey signs, posts and writes nothing before the owner's yes, and a refusal or a failed post leaves the owner state
@@ -159,6 +164,10 @@ func (r revocation) revokeKey(ctx context.Context, label string, next []string) 
 	if err != nil {
 		return dropped{}, err
 	}
+	everyAgent := r.p.noService()
+	if everyAgent {
+		chosen = withEveryAgent(chosen, doc)
+	}
 	if err := markChosen(r.s, chosen); err != nil {
 		return dropped{}, err
 	}
@@ -169,6 +178,7 @@ func (r revocation) revokeKey(ctx context.Context, label string, next []string) 
 	}
 	require := nextThreshold(*r.s, doc)
 	b := besideOf(edit.before, edit.after, chosen, edit.otherKey, kept)
+	b.everyAgent = everyAgent && len(ofKind(chosen, recovery.Agent)) > 0
 	if err := r.confirmDrop(label, len(reads), b, doc.AdminThreshold, cmp.Or(require, doc.AdminThreshold)); err != nil {
 		return dropped{}, err
 	}
@@ -190,7 +200,11 @@ func (r revocation) revokeKey(ctx context.Context, label string, next []string) 
 		return dropped{}, err
 	}
 	quoted := canon.Quote([]byte(label))
-	say(r.p.Admin.Out, "Posted the revocation of the key %s to the coordination service. Hosts apply it once the policy without the key reaches them.\n", quoted)
+	if everyAgent {
+		say(r.p.Admin.Out, "Recorded the revocation of the key %s on this device. Your servers apply it once the policy without the key reaches them.\n", quoted)
+	} else {
+		say(r.p.Admin.Out, "Posted the revocation of the key %s to the coordination service. Hosts apply it once the policy without the key reaches them.\n", quoted)
+	}
 	r.s.Require = require
 	r.s.KeepTerminalRecord(bundle.RecordID(rec.entry.GetObject()))
 	if err := keys.Saved(r.p.Admin.Err, keys.Save(r.owner, *r.s)); err != nil {
@@ -320,6 +334,8 @@ type beside struct {
 	otherKey    []recovery.Key
 	kept        []recovery.Key
 	delegations []string
+	// everyAgent is a drop of every agent because the owner runs no service ([withEveryAgent]).
+	everyAgent bool
 }
 
 func dropLines(label string, reads int, b beside) []string {
@@ -337,10 +353,24 @@ func dropLines(label string, reads int, b beside) []string {
 	for _, id := range b.delegations {
 		lines = append(lines, delegationDropLine(id))
 	}
+	if b.everyAgent {
+		lines = append(lines, "Your account runs with no service, so the keys of your agents were on that device too, and every agent goes with it. Run tlmaccess agent add for each one that you still want.")
+	}
 	for _, k := range b.kept {
 		lines = append(lines, fmt.Sprintf("The %s stays, because it is a recovery key of the head and no record may revoke it.", k))
 	}
 	return lines
+}
+
+// withEveryAgent is chosen with each agent of doc that it lacks. An owner with no service runs its agents on its 1 device,
+// so the keys that each agent logs in and signs its own certificates with leave with a lost device.
+func withEveryAgent(chosen []recovery.Key, doc policydoc.Doc) []recovery.Key {
+	for a := range doc.Agents.All() {
+		if !slices.ContainsFunc(chosen, func(k recovery.Key) bool { return k.Kind == recovery.Agent && k.Name == a.Name }) {
+			chosen = append(chosen, recovery.Key{Kind: recovery.Agent, Line: a.Value.Key, Name: a.Name})
+		}
+	}
+	return chosen
 }
 
 // delegationDropLine says that the delegation called id leaves with its keys, because the agents that its scope named leave.

@@ -256,6 +256,9 @@ func (p Publisher) Status(ctx context.Context, ask StatusAsk) (Status, error) {
 		return Status{}, err
 	}
 	st.Notes, st.Expired, st.Console = local.notes, f.expired, consoleOf(snap.State, &f.head)
+	if note := expiringNote(f.head, now); note != "" && f.expired == "" {
+		st.Notes = append(st.Notes, note)
+	}
 	if ask.StopAtLapse && f.expired != "" {
 		return st, p.keepStatus(ctx, snap, f, nil, nil)
 	}
@@ -266,9 +269,12 @@ func (p Publisher) Status(ctx context.Context, ask StatusAsk) (Status, error) {
 	st.RoutineCA = &ca
 	f.records = newRecordsCheck(local.kept, f.verifier, f.service, f.tenant, f.head, f.read, p.listCap(), now, p.Admin.Now, keyDocsOf(f.store, f.keyDocs))
 	f.records.queue, f.records.changed = local.queue, local.queued
-	st.SignIns, st.SignInsUnlisted = signInsOf(ctx, f.service, f.tenant, f.read)
-	st.SignIn = signInListOf(ctx, f.service, f.tenant, f.read, f.head)
-	st.SignOuts, st.SignOutsListed = signOutsOf(ctx, f.service, f.tenant, f.read)
+	// Sign-ins are the Console's, and an account with no service has none.
+	if !f.service.Local() {
+		st.SignIns, st.SignInsUnlisted = signInsOf(ctx, f.service, f.tenant, f.read)
+		st.SignIn = signInListOf(ctx, f.service, f.tenant, f.read, f.head)
+		st.SignOuts, st.SignOutsListed = signOutsOf(ctx, f.service, f.tenant, f.read)
+	}
 	var keeps []keyDocKeep
 	reads := make([]hostRead, 0, len(f.servers))
 	for _, name := range f.servers {
@@ -328,7 +334,7 @@ func (p Publisher) readStatusLocal(ctx context.Context, paths localstate.Paths, 
 	if err != nil {
 		return statusLocal{}, err
 	}
-	if st.Account, err = keys.AccountOf(s.Tenant, s.CoordinatorURL, s.CoordinatorPin); err != nil {
+	if st.Account, err = keys.StoredAccount(s.Tenant, s.CoordinatorURL, s.CoordinatorPin); err != nil {
 		return statusLocal{}, err
 	}
 	st.Removing = removingOf(s)
@@ -352,6 +358,15 @@ func (p Publisher) readStatusLocal(ctx context.Context, paths localstate.Paths, 
 		return statusLocal{}, err
 	case waits:
 		local.notes = append(local.notes, fmt.Sprintf("A policy that this device signed waits in %s. Run tlmaccess publish.", filepath.Join(paths.Owner, localstate.PendingPublishFile)))
+	}
+	if local.service.Local() && s.Head != nil {
+		note, err := backupNote(paths.Owner, s.Head.Version)
+		if err != nil {
+			return statusLocal{}, err
+		}
+		if note != "" {
+			local.notes = append(local.notes, note)
+		}
 	}
 	if local.store, err = hosts.Load(paths.Owner); err != nil {
 		return statusLocal{}, err
@@ -489,6 +504,11 @@ func (f statusRead) readHost(ctx context.Context, name string, now time.Time) ho
 		line.Report.Applied = &report.Version
 	}
 	r.fresh = enrol.Fresh(report, now)
+	// With no service a server reports only to the push that reads its answer, so its newest report is the last push's, which
+	// no service could replay, and its age says when that push was and not that the server stopped.
+	if errors.Is(r.fresh, enrol.ErrStale) && f.service.Local() {
+		r.fresh = nil
+	}
 	switch {
 	case errors.Is(r.fresh, enrol.ErrStale):
 		line.look(StateStale, "not reporting since "+at.Format(time.RFC3339))

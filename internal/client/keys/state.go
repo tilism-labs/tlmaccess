@@ -5,6 +5,7 @@ package keys
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -19,13 +20,20 @@ import (
 	"github.com/tilism-labs/tlmaccess/internal/client/hosts"
 	"github.com/tilism-labs/tlmaccess/internal/client/localstate"
 	"github.com/tilism-labs/tlmaccess/internal/client/machine"
+	"github.com/tilism-labs/tlmaccess/internal/followerstore"
 	"github.com/tilism-labs/tlmaccess/internal/signer"
 	"github.com/tilism-labs/tlmaccess/pkg/names"
 	"github.com/tilism-labs/tlmaccess/pkg/policydoc"
 	"github.com/tilism-labs/tlmaccess/pkg/sshsig"
 )
 
-const stateVersion = 1
+// stateVersion is the version of a state at a service, and localStateVersion that of one with no service
+// ([State.Local]). A release from before accounts with no service reads only version 1 and refuses a later one with
+// [ErrNewerState], so it never dials local.invalid for a local state.
+const (
+	stateVersion      = 1
+	localStateVersion = 2
+)
 
 // kindDevice is both the kind and the storage of a key that another owner device holds, whose signer this device does
 // not know.
@@ -374,7 +382,7 @@ func Load(dir string) (State, error) {
 	if err != nil {
 		return State{}, fmt.Errorf("keys: %w", err)
 	}
-	return parseState(raw)
+	return checkedState(raw, dir)
 }
 
 // loadIn is [Load] of the state in root. A state that is not there is an error that [errors.Is] matches with [fs.ErrNotExist].
@@ -387,15 +395,53 @@ func loadIn(root *os.Root) (State, error) {
 	if err = errors.Join(err, f.Close()); err != nil {
 		return State{}, fmt.Errorf("keys: %w", err)
 	}
-	return parseState(raw)
+	return checkedState(raw, root.Name())
 }
+
+// checkedState is [parseState] of raw, the state in dir, refused with [ErrModesDisagree] when it runs with no service
+// ([State.Local]) and the head in dir's follower record names a coordinator. Every reader of the owner state asks this 1
+// answer, so a state edited into local mode stops every command. The reverse can't be told from a head, whose
+// coordinator_url is optional at a service, and a state at a service never reads the record here, so managed loads are as
+// they were.
+//
+// The head's coordinator is read without its signatures checked: this checks that 2 files of 1 directory agree, and
+// whoever can write one can write the other. Every decision that trusts the head verifies it first.
+func checkedState(raw []byte, dir string) (State, error) {
+	s, err := parseState(raw)
+	if err != nil || !s.Local() {
+		return s, err
+	}
+	saved, ok, err := followerstore.New(filepath.Join(dir, localstate.FollowerFile)).Load(context.Background())
+	switch {
+	case err != nil:
+		return State{}, err
+	case !ok || saved.Version == 0:
+		return s, nil
+	}
+	var head struct {
+		Services struct {
+			CoordinatorURL string `json:"coordinator_url"`
+		} `json:"services"`
+	}
+	if err := json.Unmarshal(saved.Signed.Doc, &head); err != nil {
+		return State{}, fmt.Errorf("keys: the stored head policy can't be read: %w", err)
+	}
+	if head.Services.CoordinatorURL != "" {
+		return State{}, ErrModesDisagree
+	}
+	return s, nil
+}
+
+// ErrModesDisagree is an owner state with no service over a signed head that names a coordinator. Only an edit of the state
+// makes that, and following it would answer a managed account's calls from this device's own files.
+var ErrModesDisagree = errors.New("this device's owner state and the signed policy it follows disagree on whether your account runs with Tilism Access's service, so nothing runs. Restore the owner state from your backup or from the device that made it")
 
 func parseState(raw []byte) (State, error) {
 	var s State
 	if err := localstate.DecodeJSON(raw, &s); err != nil {
 		return State{}, fmt.Errorf("keys: %s is not a state this Tilism Access reads: %w", localstate.StateFile, err)
 	}
-	if s.Version > stateVersion {
+	if s.Version > localStateVersion || s.Version == localStateVersion && !s.Local() {
 		return State{}, ErrNewerState
 	}
 	if err := s.validate(); err != nil {
@@ -455,6 +501,9 @@ func Save(dir string, s State) error {
 		return err
 	}
 	s.Version = stateVersion
+	if s.Local() {
+		s.Version = localStateVersion
+	}
 	raw, err := json.MarshalIndent(s, "", "  ")
 	if err != nil {
 		return fmt.Errorf("keys: %w", err)

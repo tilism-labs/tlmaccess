@@ -25,6 +25,8 @@ import (
 const (
 	RecordFile    = "agent.json"
 	SealedKeyFile = "agent-key.sealed"
+	// SealedCAKeyFile holds the agent CA key of an agent whose owner runs no service ([EnsureCA]).
+	SealedCAKeyFile = "agent-ca.sealed"
 
 	recordVersion = 1
 	maxRecord     = 64 << 10
@@ -35,7 +37,9 @@ var ErrNotSetUp = errors.New("agentdir: this agent directory has no agent key ye
 
 // Record is agent.json. Its field set is closed, so that [Load] refuses a file with any other field.
 type Record struct {
-	Anchor   *Anchor  `json:"anchor,omitempty"`
+	Anchor *Anchor `json:"anchor,omitempty"`
+	// CAKey is the public half of the agent CA key in [SealedCAKeyFile], set once that file holds it.
+	CAKey    string   `json:"ca_key,omitempty"`
 	InviteID string   `json:"invite_id,omitempty"`
 	Key      string   `json:"key,omitempty"`
 	KeyStore string   `json:"key_store,omitempty"`
@@ -69,16 +73,23 @@ func (r Record) CoordinatorService() (*svc.Service, error) {
 // Check refuses a record that no version of this package writes. The join's 4 fields come together, so that a record is never
 // half a join that a later run would take for a whole one.
 func (r Record) Check() error {
+	if r.CAKey != "" {
+		if _, err := names.KeyLine(r.CAKey); err != nil {
+			return fmt.Errorf("its CA key: %w", err)
+		}
+	}
 	if r.InviteID == "" && r.Tenant == "" && r.Service == nil && r.Anchor == nil {
 		if r.Name != "" {
 			return errors.New("it names an agent and holds no join")
 		}
 		return nil
 	}
+	// An agent of an account with no service is made by agent add on its owner's device, with no invite.
+	local := r.Service != nil && r.Service.URL == svc.LocalURL
 	switch {
-	case r.InviteID == "" || r.Tenant == "" || r.Service == nil || r.Anchor == nil:
+	case r.InviteID == "" && !local || r.Tenant == "" || r.Service == nil || r.Anchor == nil:
 		return errors.New("it holds part of a join")
-	case !names.ValidHex16(r.InviteID):
+	case r.InviteID != "" && !names.ValidHex16(r.InviteID):
 		return errors.New("its invite is not an invite ID")
 	case r.Name != "" && !policydoc.ValidAgentName(r.Name):
 		return errors.New("its name is not an agent's name")
@@ -86,7 +97,7 @@ func (r Record) Check() error {
 	if err := checkAnchor(*r.Anchor); err != nil {
 		return err
 	}
-	if _, err := keys.AccountOf(r.Tenant, r.Service.URL, r.Service.Pin); err != nil {
+	if _, err := keys.StoredAccount(r.Tenant, r.Service.URL, r.Service.Pin); err != nil {
 		return fmt.Errorf("its account: %w", err)
 	}
 	return nil

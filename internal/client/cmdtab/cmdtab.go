@@ -12,6 +12,7 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/tilism-labs/tlmaccess/internal/client/coordinator"
 	"github.com/tilism-labs/tlmaccess/internal/client/keys"
 	"github.com/tilism-labs/tlmaccess/internal/client/localstate"
 	"github.com/tilism-labs/tlmaccess/internal/client/machine"
@@ -223,7 +224,14 @@ func Dispatch(ctx context.Context, t Table, env Env, args []string) int {
 	c := p.call
 	c.Entry, c.Table, c.Modes, c.Machine, c.Admin = p.entry, t, env.Modes, env.Machine, env.Admin
 	c.Stdin, c.Stdout, c.Stderr, c.controlling = env.Stdin, env.Stdout, env.Stderr, env.ControllingTerminal
-	err = p.entry.Handler(ctx, &c)
+	ctx = coordinator.WithLocal(ctx, c.localHandler)
+	err = c.localRefusal()
+	if err == nil {
+		err = p.entry.Handler(ctx, &c)
+	}
+	if err == nil {
+		err = c.afterLocal(ctx)
+	}
 	if msg := strings.TrimSpace(errText(err)); msg != "" {
 		reportError(env.Stderr, runtime.GOOS, msg, env.Terminal)
 	}

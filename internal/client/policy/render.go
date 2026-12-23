@@ -26,7 +26,10 @@ func Render(doc policydoc.Doc) ([]byte, error) {
 	f := fileOf(doc)
 	top := &yaml.Node{Kind: yaml.MappingNode}
 	r.set(top, "hosts", mapOf(r, f.Hosts, true, r.host))
-	r.set(top, "agents", mapOf(r, f.Agents, false, r.agent))
+	r.set(top, "agents", mapOf(r, f.Agents, false, func(name string, a policydoc.Agent) *yaml.Node {
+		caKey, _ := f.AgentCAKeys.Get(name)
+		return r.agent(a, caKey)
+	}))
 	r.set(top, "roles", mapOf(r, f.Roles, false, r.role))
 	r.set(top, "grants", seqOf(f.Grants, r.grant))
 	r.set(top, "delegations", mapOf(r, f.Delegations, false, r.delegation))
@@ -168,10 +171,11 @@ func (r *renderer) host(_ string, h policydoc.Host) *yaml.Node {
 	})
 }
 
-func (r *renderer) agent(_ string, a policydoc.Agent) *yaml.Node {
+func (r *renderer) agent(a policydoc.Agent, caKey string) *yaml.Node {
 	return r.object(func(m *yaml.Node) {
 		r.set(m, "key", r.str(a.Key))
 		r.set(m, "from", r.str(a.From))
+		r.set(m, "ca_key", r.str(caKey))
 	})
 }
 

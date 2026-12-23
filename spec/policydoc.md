@@ -254,6 +254,14 @@ A reader that learns which delegation a signing key belongs to MUST compare the 
 
 `host` is newer than the other fields of the delegation object. A reader that does not know it refuses a document that writes it as an unknown field, as every reader refuses an unknown field (Reading a document), so a device that publishes a document with `host` before the readers of the owner's other devices know the field leaves those devices unable to read the head.
 
+#### An agent's own delegation
+
+An account with no coordinator (bundle.md, "An owner with no coordinator") has no `routine_ca`. Each of its agents signs its own login certificates with a second key, its `ca_key`, which the owner's tool makes with the agent on the owner's own device and records with the agent, and the document holds 1 delegation for each such agent. The delegation's ID is the agent's name, its `keys` are that key alone, its `quorum` is 1 and its `expires` is the document's. Its scope has the `on` of each of the agent's routine grants as `hosts`, `cert` alone as `kinds`, the account of each such grant's role on each host that the grant covers as `accounts`, the agent alone as `agents`, the grants' commands as `commands`, absent when 1 of the grants has none, and 3,600 as `max_ttl_s`.
+
+The owner's tool MUST make these delegations from the agents and their grants at each compile, and MUST refuse a `delegations` section in the owner's file for such an account, so that removing an agent by any path removes its delegation. The servers' grants documents trust the key through bounded lines alone, 1 for each routine grant of the agent, with the grant's account and host as the principal and the agent's `from` and the grant's command as the options, so the scope is only an upper bound and grants no login by itself. Before it signs, the owner's tool MUST refuse a routine grant whose account reaches root on a host that it covers, naming the agent, the host and the account, and MUST refuse an envelope grant, a routine grant of an agent that has no `ca_key`, and more than 64 such agents. (no vector: a rule of the owner's tool; internal/client/policy's agent CA tests cover it)
+
+The agent signs only what "What the routine CA may issue" allows it, for at most 3,600 seconds. No host holds that limit, because a host holds such a certificate to its bounded line and to the delegation's `expires`. So a copy of an agent's `ca_key` logs in as that agent, to that agent's own logins, until a document without the agent reaches the host or the document expires, and the 3,600 seconds do not bound it. A recovery of such an account drops every agent, because the agents ran on the device that was lost.
+
 ### The scope object
 
 A scope bounds a delegate.

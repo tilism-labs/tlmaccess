@@ -888,7 +888,7 @@ func TestTheAgentsAccessIsWhatAddAgentTakes(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			added, err := policy.AddAgent(edited, agentName, strings.TrimSpace(string(fixture.Line(pub))))
+			added, err := policy.AddAgent(edited, agentName, strings.TrimSpace(string(fixture.Line(pub))), "")
 			if err != nil {
 				t.Fatalf("AddAgent of the edited file: %v\n%s", err, edited)
 			}
@@ -923,7 +923,7 @@ func TestTheNarrowingTakesOutOnlyTheRoutineGrant(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	added, err := policy.AddAgent(edited, agentName, strings.TrimSpace(string(fixture.Line(pub))))
+	added, err := policy.AddAgent(edited, agentName, strings.TrimSpace(string(fixture.Line(pub))), "")
 	if err != nil {
 		t.Fatal(err)
 	}

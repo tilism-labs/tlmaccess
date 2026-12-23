@@ -46,7 +46,11 @@ func stateEndAccountHandler(ctx context.Context, c *Call) error {
 	if len(c.Args) > 0 || !c.Has("confirm-tenant") {
 		return &ExitError{ExitUsage, errors.New("state end-account takes --confirm-tenant T, the tenant of the account that it ends, or --confirm-tenant= for a state that holds no account, and no argument. Run tlmaccess help state end-account for its form")}
 	}
+	owner, local := c.localOwner()
 	report, err := publish.Publisher{Admin: c.adminFor()}.EndAccount(ctx, tenant)
+	if err == nil && local && report != nil && report.Ended {
+		c.sayInclude(owner)
+	}
 	if usage := (*publish.UsageError)(nil); errors.As(err, &usage) {
 		return &ExitError{ExitUsage, err}
 	}

@@ -6,10 +6,7 @@ import (
 	"fmt"
 	"os"
 
-	"github.com/tilism-labs/tlmaccess/internal/client/localstate"
-	"github.com/tilism-labs/tlmaccess/internal/client/publish"
 	"github.com/tilism-labs/tlmaccess/internal/client/push"
-	"github.com/tilism-labs/tlmaccess/pkg/policydoc"
 )
 
 // hostPushHandler gives each kind of refusal of [push.Pusher] its exit code. A server name that no server has is exit 2,
@@ -20,21 +17,11 @@ func hostPushHandler(ctx context.Context, c *Call) error {
 	if err != nil {
 		return fmt.Errorf("host push: the tlmaccess program that ssh runs as ensure: %w", err)
 	}
-	admin := c.adminFor()
-	return hostPushExit(push.Pusher{
-		Admin: admin,
-		Head: func(ctx context.Context, paths localstate.Paths) (policydoc.Doc, error) {
-			head, err := publish.Publisher{Admin: admin}.StoredHead(ctx, paths)
-			if err != nil {
-				return policydoc.Doc{}, err
-			}
-			return head.Doc(), nil
-		},
-		Verifier: publish.Publisher{Admin: admin}.OpenVerifier,
-		Withheld: publish.Publisher{Admin: admin}.Withheld,
-		Exe:      exe,
-		Environ:  os.Environ(),
-	}.Push(ctx, c.Args))
+	p, err := c.pusher(exe)
+	if err != nil {
+		return err
+	}
+	return hostPushExit(p.Push(ctx, c.Args))
 }
 
 // hostPushExit gives the refusals of Push their codes and leaves every other error as it is. A run that needs a look has

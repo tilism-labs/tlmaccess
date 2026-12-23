@@ -185,12 +185,14 @@ func (p Publisher) RevokeAgentOffline(ctx context.Context, name string) error {
 // skips the publish, because the service that it needs may be the one that is down.
 func (p Publisher) revokeAndDrop(ctx context.Context, name string, open func(context.Context, localstate.Paths, *keys.State) (revocation, error)) error {
 	var paths localstate.Paths
+	var local bool
 	err := p.Admin.LockedState(func(ps localstate.Paths, s *keys.State) error {
 		paths = ps
 		r, err := open(ctx, ps, s)
 		if err != nil {
 			return err
 		}
+		local = r.service.Local()
 		return r.revokeAgent(ctx, name)
 	})
 	var h *heldRecord
@@ -201,7 +203,32 @@ func (p Publisher) revokeAndDrop(ctx context.Context, name string, open func(con
 	case err != nil:
 		return err
 	}
-	return p.dropAgentAndPublish(ctx, paths, name)
+	if err := p.dropAgentAndPublish(ctx, paths, name); err != nil || !local {
+		return err
+	}
+	return p.doneIfHeadLacksAgent(ctx, name)
+}
+
+// ErrHeadHoldsAgent is wrapped by the error of an agent revoke on an account with no service whose publish returned nil
+// while the head still names the agent, as after a kept pair was sent or when policy.yaml already lacked the agent. The
+// step that goes on is `tlmaccess publish`.
+var ErrHeadHoldsAgent = errors.New("the head still names the agent")
+
+// doneIfHeadLacksAgent is done only when the head that this device stored no longer names the agent. With no service only
+// such a head ends the agent's access: its record names the agent's keys, and a copy of its ca_key signs under any key ID.
+func (p Publisher) doneIfHeadLacksAgent(ctx context.Context, name string) error {
+	quoted := canon.Quote([]byte(name))
+	head, err := p.storedHead(ctx)
+	if err != nil {
+		return AfterRecordError{Err: fmt.Errorf("the publish ended, but the head could not be read to see that it lacks the agent %s: %w", quoted, err)}
+	}
+	doc := head.Doc()
+	_, agent := doc.Agents.Get(name)
+	_, delegation := doc.Delegations.Get(name)
+	if agent || delegation {
+		return AfterRecordError{Err: fmt.Errorf("%w: the head is version %d, which still names the agent %s, so its CA key still logs in to the servers that run it", ErrHeadHoldsAgent, doc.Version, quoted)}
+	}
+	return nil
 }
 
 // revokeAgent signs and sends the record that revokes name. Offline it signs the owner record only, because the read key is
@@ -212,8 +239,13 @@ func (r revocation) revokeAgent(ctx context.Context, name string) error {
 	if err != nil {
 		return err
 	}
-	why := r.whyOffline()
-	if !r.offline {
+	why, local := r.whyOffline(), r.service.Local()
+	// With no service the servers take the record in the push that also brings the policy without the agent, and they
+	// judge an agent record, which may name only an agent of the policy, by that policy.
+	if local {
+		why = "Your servers get this record with the policy that no longer names the agent, so it can't go as an agent record."
+	}
+	if !r.offline && !local {
 		// The count's pass feeds the kept set after the record is sent, because the feed checks the signatures of every listed
 		// record, and a revocation does not wait for that.
 		seen := newTenantPass(r.owner)
@@ -292,6 +324,10 @@ func (r revocation) hold(rec record) error {
 }
 
 func (r revocation) sayPosted(name string) {
+	if r.service.Local() {
+		say(r.p.Admin.Out, "Revoked the agent %s on this device, which sends the revocation to your servers once the policy is published.\n", canon.Quote([]byte(name)))
+		return
+	}
 	say(r.p.Admin.Out, "Posted the revocation of the agent %s to the coordination service, which gives it to hosts when they sync.\n", canon.Quote([]byte(name)))
 }
 

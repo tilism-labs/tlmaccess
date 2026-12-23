@@ -146,7 +146,10 @@ func OwnerSources(s keys.State) (Sources, error) {
 func FirstSources(s keys.State, root dial.VerifiedRoot, now time.Time, life time.Duration) Sources {
 	out := ownedSources(s)
 	out.Tenant, out.Expires = s.Tenant, now.Add(life).Unix()
-	out.Services = policydoc.Services{CoordinatorURL: s.CoordinatorURL, CoordinatorPin: s.CoordinatorPin, CoordinatorRoot: root.PEM()}
+	// An account on no service names none, so no signed document carries the reserved local name.
+	if !s.Local() {
+		out.Services = policydoc.Services{CoordinatorURL: s.CoordinatorURL, CoordinatorPin: s.CoordinatorPin, CoordinatorRoot: root.PEM()}
+	}
 	out.Carried.ConsoleURL = s.ConsoleURL
 	return out
 }
@@ -186,7 +189,7 @@ func ownedSources(s keys.State) Sources {
 	for i, k := range s.Keys {
 		admin[i] = policydoc.AdminKey{Key: k.Pub, Label: k.Label, Kind: k.Kind}
 	}
-	out := Sources{Version: 1, AdminKeys: policydoc.NewList(admin...), AdminThreshold: keys.FirstThreshold}
+	out := Sources{Version: 1, AdminKeys: policydoc.NewList(admin...), AdminThreshold: keys.FirstThreshold, NoService: s.Local()}
 	if s.ReadKey != "" && len(s.Keys) > 0 {
 		out.ReadKeys = policydoc.NewList(policydoc.ReadKey{Key: s.ReadKey, Device: s.FirstPolicyDevice(), SealKey: s.SealKey})
 	}

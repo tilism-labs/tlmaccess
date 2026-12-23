@@ -38,7 +38,7 @@ const (
 // answer and at nothing else, because a failure in an answer is the host's word. A document is sent once per run, so a host
 // whose answers lie costs at most 32 sessions.
 func (p Pusher) pushTo(ctx context.Context, session *enrol.Session, t target) hostReport {
-	r := hostReport{name: t.name, unsent: t.unsent, loadErr: t.loadErr}
+	r := hostReport{name: t.name, unsent: t.unsent, loadErr: t.loadErr, newest: t.sent(), held: t.held()}
 	if t.loadErr != nil {
 		return r
 	}

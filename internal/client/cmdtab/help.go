@@ -109,6 +109,8 @@ func writeExitCodes(w io.Writer) {
 func helpHandler(_ context.Context, c *Call) error {
 	topic := strings.Join(c.Args, " ")
 	switch e := c.Table.find(topic); {
+	case topic == "" && c.local():
+		c.Table.withoutService().writeHelp(c.Stdout, c.Modes)
 	case topic == "":
 		c.Table.writeHelp(c.Stdout, c.Modes)
 	case topic == "exit-codes":

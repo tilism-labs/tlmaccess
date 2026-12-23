@@ -432,7 +432,7 @@ var errRootNotDir = errors.New("is a link or a file")
 // directory. Every use of the directory starts here, so a link planted for it is never followed out of the owner state.
 func recoveryRoot(dir string) (string, error) {
 	root := filepath.Join(dir, localstate.RecoveryDir)
-	fi, err := os.Lstat(root)
+	fi, err := os.Lstat(root) //nolint:gosec // G703: root is below the owner state directory, and a link there is refused below
 	switch {
 	case errors.Is(err, os.ErrNotExist):
 		return root, nil

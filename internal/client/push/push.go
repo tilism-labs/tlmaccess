@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"slices"
+	"strings"
 
 	"github.com/tilism-labs/tlmaccess/internal/canon"
 	"github.com/tilism-labs/tlmaccess/internal/client/enrol"
@@ -45,6 +46,12 @@ type Pusher struct {
 	Exe      string
 	// Environ is the process environment, of which ssh gets only what [ownerssh.Env] keeps.
 	Environ []string
+	// Keep is given each report that verified and is fresh, for an account on no service to hand back as the host's; nil
+	// keeps none. A report that it can't keep changes nothing of the push.
+	Keep func(ctx context.Context, host string, payload, sig []byte)
+	// Local is an account on no service, whose servers fetch nothing: a run then ends by naming each server that doesn't
+	// run the current policy, and the host push that sends it again.
+	Local bool
 }
 
 type target struct {
@@ -65,6 +72,15 @@ func (t target) sent() string {
 		return d.Hash
 	}
 	return t.floor.Hash
+}
+
+// held is the hash of every grants document that this device holds for the server, its floor's included.
+func (t target) held() []string {
+	out := []string{t.floor.Hash}
+	for _, d := range t.chain.Grants {
+		out = append(out, d.Hash)
+	}
+	return out
 }
 
 func (t target) sentDocument() *held.Document {
@@ -176,6 +192,7 @@ func serversOf(head policydoc.Doc, wanted []string) ([]string, error) {
 // deliver sends each target what it holds, with no lock held. ctx ending stops the run at the next server.
 func (p Pusher) deliver(ctx context.Context, in prepared) error {
 	needsLook := false
+	var again, behind, ahead []string
 	for _, t := range in.targets {
 		if err := ctx.Err(); err != nil {
 			return err
@@ -183,6 +200,18 @@ func (p Pusher) deliver(ctx context.Context, in prepared) error {
 		r := p.deliverTo(ctx, in, t)
 		r.print(p.Admin.Out)
 		needsLook = needsLook || r.needsLook()
+		if r.failure != nil || r.skipped != "" {
+			again = append(again, r.name)
+		}
+		if !r.tookGrants() {
+			behind = append(behind, r.name)
+		}
+		if r.ahead() {
+			ahead = append(ahead, r.name)
+		}
+	}
+	if p.Local {
+		p.sayBehind(again, behind, ahead)
 	}
 	if needsLook {
 		return ErrNeedsLook
@@ -205,4 +234,57 @@ func (p Pusher) deliverTo(ctx context.Context, in prepared, t target) hostReport
 		r.confirmation = p.confirm(ctx, session, in, t)
 	}
 	return r
+}
+
+// sayBehind names each server that doesn't run the current policy, since it still lets in what its own policy allows, an agent
+// that the owner removed included, and says what sends the policy again: a host push for a server that was not reached, and
+// a reset for 1 that runs a newer chain than this device holds, which no push replaces.
+func (p Pusher) sayBehind(again, behind, ahead []string) {
+	if line := BehindLine(behind); line != "" {
+		say(p.Admin.Out, "%s\n", line)
+	}
+	if len(again) > 0 {
+		say(p.Admin.Out, "Once %s can be reached, run tlmaccess host push %s to send it again.\n", strings.Join(again, ", "), strings.Join(again, " "))
+	}
+	if len(ahead) > 0 {
+		say(p.Admin.Out, "%s runs a policy that this device doesn't hold and kept it, as a server ahead of your backup does, and no push replaces it. "+
+			"To reset it, run tlmaccess host remove NAME --force. Then on the server, as root, note the accounts under \"created\" in "+
+			"/var/lib/tlmaccess/state/accounts.json, run tlmaccess-apply rollback and the release's uninstall.sh, and delete /etc/tlmaccess, "+
+			"/var/lib/tlmaccess and each account you noted, with its home. Last, run tlmaccess host add NAME --target USER@HOST.\n", strings.Join(ahead, ", "))
+	}
+}
+
+// BehindLine names the servers that don't run the current policy, in the words that a push and status share, and is "" for
+// none.
+func BehindLine(servers []string) string {
+	switch len(servers) {
+	case 0:
+		return ""
+	case 1:
+		return servers[0] + " doesn't run your current policy, so until it does it still lets in what the policy it runs allows, an agent that you removed included."
+	}
+	return strings.Join(servers, ", ") + " don't run your current policy, so until they do they still let in what the policy each runs allows, an agent that you removed included."
+}
+
+// Over sends the 1 server name what this device holds for it over session, which an enrolment opened with the login that the
+// server had before it took the owner's certificate. It reads no report, because the server stops taking that login once it
+// applies what was sent: a [Pusher.Push] after the owner signs in reads it. It prints the server's lines only when something
+// did not land, and that is [ErrNeedsLook].
+func (p Pusher) Over(ctx context.Context, session *enrol.Session, name string) error {
+	var in prepared
+	err := p.Admin.LockedState(func(paths localstate.Paths, s *keys.State) error {
+		var err error
+		in, err = p.prepare(ctx, paths, s.Grants, []string{name})
+		return err
+	})
+	if err != nil {
+		return err
+	}
+	r := p.pushTo(ctx, session, in.targets[0])
+	if r.skipped != "" || r.loadErr != nil || r.failure != nil || len(r.unsent) > 0 || len(r.refused) > 0 || !r.grants.Landed() {
+		r.print(p.Admin.Out)
+		return ErrNeedsLook
+	}
+	say(p.Admin.Err, "%s: took your policy.\n", name)
+	return nil
 }

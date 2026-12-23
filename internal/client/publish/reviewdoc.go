@@ -257,7 +257,11 @@ func (rv *review) say(w io.Writer, in reviewInput, doc ReviewDoc) {
 		}
 	}
 	if fresh := rv.offered(true); len(fresh) > 0 {
-		say(w, "The coordination service holds %d records that the dropped keys signed and that can still act on a server. A retire ends them, which gives back what they revoked:\n", len(fresh))
+		holder := "The coordination service"
+		if rv.r.p.noService() {
+			holder = "This device"
+		}
+		say(w, "%s holds %d records that the dropped keys signed and that can still act on a server. A retire ends them, which gives back what they revoked:\n", holder, len(fresh))
 		for _, line := range doc.Lines {
 			say(w, "%s\n", line)
 		}

@@ -20,6 +20,7 @@ import (
 	"github.com/tilism-labs/tlmaccess/internal/client/coordinator"
 	"github.com/tilism-labs/tlmaccess/internal/client/keys"
 	"github.com/tilism-labs/tlmaccess/internal/client/localstate"
+	"github.com/tilism-labs/tlmaccess/internal/client/policy"
 	"github.com/tilism-labs/tlmaccess/internal/client/publish"
 	"github.com/tilism-labs/tlmaccess/internal/client/sshconfig"
 	"github.com/tilism-labs/tlmaccess/pkg/agentdoc"
@@ -148,6 +149,9 @@ func (r *agentRun) renew(ctx context.Context, rec agentdir.Record) error {
 	if !ok {
 		return nil
 	}
+	if rec.CAKey != "" {
+		return r.selfSign(ctx, head, rec, name, alias)
+	}
 	signed, ask, err := r.keptOrNewAsk(key, name, alias, rec.Tenant)
 	if err != nil {
 		return r.fail(plainf("ensure can't sign the ask for %s: %s", alias.Name, err))
@@ -164,6 +168,37 @@ func (r *agentRun) renew(ctx context.Context, rec agentdir.Record) error {
 	cert, err := checkedCertificate(head, rec.Tenant, ask, raw, r.in.Now())
 	if err != nil {
 		return r.fail(plainf("the certificate that the CA gave for %s is not one that your policy allows, so it was not kept: %s", alias.Name, err))
+	}
+	return r.keep(alias.Name, cert)
+}
+
+// selfSign makes the certificate for alias that [routinecert.Build] gives under head, for at most [policy.AgentCertTTL],
+// and signs it with the agent's CA key, for an agent whose owner runs no service. Build reads the agent's grants and
+// refuses a root-reaching account, as the CA does, and head must name the CA key in this agent's own delegation, or no
+// server would take what it signs.
+func (r *agentRun) selfSign(ctx context.Context, head policydoc.Doc, rec agentdir.Record, name string, alias sshconfig.Alias) error {
+	if d, ok := head.Delegations.Get(name); !ok || d.Keys.Len() != 1 || d.Keys.At(0) != rec.CAKey {
+		return r.fail(plainf("your owner's policy doesn't name this agent's CA key, so ensure can't sign a certificate for %s. Make the agent again with tlmaccess agent revoke %s and then tlmaccess agent add %[2]s", alias.Name, name))
+	}
+	ca, err := agentdir.OpenCA(ctx, r.in.Admin, r.in.Dir)
+	if err != nil {
+		return r.fail(plainf("ensure can't open the agent's CA key: %s", err))
+	}
+	id, err := newAskID()
+	if err != nil {
+		return r.fail(plainf("ensure can't make the certificate for %s: %s", alias.Name, err))
+	}
+	now := r.in.Now()
+	ask := agentdoc.Ask{
+		Account: alias.Account, Agent: name, Command: alias.Command, Host: alias.Host, Tenant: rec.Tenant, ID: id,
+		TTL: min(alias.TTL, policy.AgentCertTTL), TS: uint64(now.Unix()), //nolint:gosec // G115: Build refuses a clock before 1970
+	}
+	cert, err := routinecert.Build(head, rec.Tenant, ask, now)
+	if err != nil {
+		return r.fail(plainf("your owner's policy doesn't allow a certificate for %s: %s", alias.Name, err))
+	}
+	if err := ca.SignCert(cert); err != nil {
+		return r.fail(plainf("ensure can't sign the certificate for %s: %s", alias.Name, err))
 	}
 	return r.keep(alias.Name, cert)
 }

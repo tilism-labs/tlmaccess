@@ -211,6 +211,10 @@ func (h Hosts) validate() error {
 	return h.holdersOfDelegateKeys()
 }
 
+// Validate refuses, as an [ErrInvalid], a store that [Load] and [Save] would refuse, for a store read from elsewhere, such as
+// a backup, before any of it is shown.
+func (h Hosts) Validate() error { return h.validate() }
+
 // DelegateKeys returns the parsed delegate key of each host whose record has one, by host name. A line that does not parse is
 // an [ErrInvalid], for a store built in memory that [Load] and [Save] never saw.
 func (h Hosts) DelegateKeys() (map[string]ssh.PublicKey, error) {

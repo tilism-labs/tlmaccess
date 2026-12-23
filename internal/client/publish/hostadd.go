@@ -157,7 +157,8 @@ type reach interface {
 // did, and the first error is returned with close's error joined to it.
 func (ad *addition) enrolOver(ctx context.Context, r reach) error {
 	out, err := ad.reachAndEnrol(ctx, r)
-	if err != nil || !ad.enrol {
+	// A run with a push of its own ([Publisher.PushOver]) reads the report with the push that follows the owner's sign-in.
+	if err != nil || !ad.enrol || ad.p.PushOver != nil {
 		return err
 	}
 	return ad.awaitReport(ctx, out)
@@ -189,7 +190,7 @@ func (ad *addition) routeAndEnrol(ctx context.Context, r reach) (Enrolled, error
 	}
 	out, err := ad.enrolAndPublish(ctx, r)
 	if err == nil {
-		r.nudge(ctx)
+		ad.nudge(ctx, r)
 	}
 	return out, err
 }
@@ -577,9 +578,14 @@ func (ad *addition) withRootLogin(data []byte) ([]byte, error) {
 }
 
 // sayRootLogin is the 1 line about the owner's root login, which a run says only after its publish is out. The approval
-// signs no login certificate, so the owner's first login is the session that `tlmaccess login` signs.
+// signs no login certificate, so the owner's first login is the session that `tlmaccess login` signs, which host add on an
+// account with no service runs itself once it is done.
 func (ad *addition) sayRootLogin() {
-	say(ad.p.Admin.Out, "%s once it takes this change. Run tlmaccess login to sign in.\n", rootLoginWords(ad.rootLogin, ad.a.Name))
+	next := "Run tlmaccess login to sign in."
+	if ad.p.PushOver != nil {
+		next = "This device signs you in once the server has it."
+	}
+	say(ad.p.Admin.Out, "%s once it takes this change. %s\n", rootLoginWords(ad.rootLogin, ad.a.Name), next)
 }
 
 // ErrRootBlocked is an enrol answer whose host's sshd lets neither root nor [names.TilismRootAccount] log in with a key, so

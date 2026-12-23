@@ -172,7 +172,7 @@ func stopDocOf(paths localstate.Paths, flagsKey keys.Key, flagsAcct keys.Account
 	if paths.Owner != "" {
 		if s, loadErr := keys.Load(paths.Owner); loadErr == nil && s.RecoveryPosted() {
 			app, pinned := s.PinnedAppKey()
-			acct, acctErr := keys.AccountOf(s.Tenant, s.CoordinatorURL, s.CoordinatorPin)
+			acct, acctErr := keys.StoredAccount(s.Tenant, s.CoordinatorURL, s.CoordinatorPin)
 			if pinned && acctErr == nil {
 				doc = appRecoverDocOf(app, acct, s)
 				doc.CutRefused, doc.WaitingFor = cutRefusedDoc(refusedCuts(s)), []string{appRecoverWaitPublish}

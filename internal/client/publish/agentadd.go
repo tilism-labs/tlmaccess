@@ -90,10 +90,10 @@ func (r *Approval) leftOpen(err error) error {
 
 // publishAgent is unexported because the publish that adds an agent's key is the approval of the agent's join, allowed only
 // after the pairing code matched. [Approval.PublishAgent] is the exported entry, and it takes the [join.Matched] that only a
-// matched code makes.
-func (p Publisher) publishAgent(ctx context.Context, paths localstate.Paths, name, keyLine string) error {
-	add := func(old []byte) ([]byte, error) { return policy.AddAgent(old, name, keyLine) }
-	words := editWords{lead: "the code matched", kept: "names the agent", change: "Adding the agent"}
+// matched code makes. The one other entry is [Publisher.AddLocalAgent], for an account with no service.
+func (p Publisher) publishAgent(ctx context.Context, paths localstate.Paths, name, keyLine, caKey, lead string) error {
+	add := func(old []byte) ([]byte, error) { return policy.AddAgent(old, name, keyLine, caKey) }
+	words := editWords{lead: lead, kept: "names the agent", change: "Adding the agent"}
 	p.hostedByDefault = true
 	return p.withPolicyEdit(ctx, paths, add, p.Publish, words)
 }
@@ -109,7 +109,7 @@ func (r *Approval) PublishAgent(ctx context.Context, m join.Matched) error {
 	if m.Flow() != agentdoc.FlowAgentInvite || m.InviteID() != r.id {
 		return errNotThisMatch
 	}
-	err := r.p.publishAgent(ctx, r.paths, m.Agent(), keyLine(m.Key()))
+	err := r.p.publishAgent(ctx, r.paths, m.Agent(), keyLine(m.Key()), "", "the code matched")
 	switch {
 	case err == nil:
 		return nil
@@ -120,4 +120,26 @@ func (r *Approval) PublishAgent(ctx context.Context, m join.Matched) error {
 		return fmt.Errorf("%w. The invite for %[2]s is cancelled when this command ends, so run tlmaccess agent add %[2]s again and give the agent the new token", err, canon.ShellWord(m.Agent()))
 	}
 	return err
+}
+
+// errNoInviteSkipped is [Publisher.AddLocalAgent] on an account at a service, whose agents go in the policy only after a
+// matched code.
+var errNoInviteSkipped = errors.New("an agent's key goes in the policy of an account at a service only through tlmaccess agent add and its invite")
+
+// AddLocalAgent is the publish of agent add on an account with no service, whose owner and agents are 1 user on 1 machine,
+// so no invite or code stands between them. It checks name before any key is made and returns the publish, which puts
+// name in the policy with the 2 key lines that [agentdir.Setup.AddLocal] made. Any other account is [errNoInviteSkipped].
+func (p Publisher) AddLocalAgent(paths localstate.Paths, name string) (func(ctx context.Context, key, caKey string) error, error) {
+	if !p.noService() {
+		return nil, errNoInviteSkipped
+	}
+	if err := validAgentName(name); err != nil {
+		return nil, err
+	}
+	if err := refuseTakenName(paths, name); err != nil {
+		return nil, err
+	}
+	return func(ctx context.Context, key, caKey string) error {
+		return p.publishAgent(ctx, paths, name, key, caKey, "the agent's keys are made")
+	}, nil
 }
