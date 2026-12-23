@@ -51,6 +51,10 @@ const (
 	// RunTimeout is the TimeoutStartSec of the apply unit: the hard bound and 4 minutes, so that systemd's kill reaches
 	// only a process that cannot exit itself. [spool.RunStale] is the same age.
 	RunTimeout = hardBound + 4*time.Minute
+	// receiveWait is how long receive waits for another run that holds the state lock, such as one that sync's path unit
+	// started as the push came in. The longest run is 2/3 of hardBound, so a push that waits a quarter of it and then runs
+	// still ends inside the bound.
+	receiveWait = hardBound / 4
 )
 
 const outputVersion uint64 = 1
@@ -124,6 +128,8 @@ type Env struct {
 	Exit       func(code int)
 	HardBound  time.Duration
 	UsersBound time.Duration
+	// ReceiveWait is how long receive waits for the state lock; 0 means receiveWait.
+	ReceiveWait time.Duration
 }
 
 type verb struct {

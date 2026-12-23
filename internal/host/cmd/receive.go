@@ -3,16 +3,19 @@
 package cmd
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
 	"io"
+	"time"
 
 	"github.com/tilism-labs/tlmaccess/internal/host/apply"
 	"github.com/tilism-labs/tlmaccess/internal/host/hostspool"
 	"github.com/tilism-labs/tlmaccess/internal/host/spool"
 	"github.com/tilism-labs/tlmaccess/internal/host/spool/pushanswer"
 	"github.com/tilism-labs/tlmaccess/internal/host/spool/wire"
+	"github.com/tilism-labs/tlmaccess/internal/host/state"
 	"github.com/tilism-labs/tlmaccess/internal/host/verify"
 	"github.com/tilism-labs/tlmaccess/pkg/hostreport"
 	"github.com/tilism-labs/tlmaccess/pkg/names"
@@ -63,8 +66,12 @@ func receive(ctx context.Context, e Env, _ []string) error {
 		return err
 	}
 	defer h.close()
-	if _, err := h.enrolment(ctx); err != nil {
-		return err
+	// sync's path unit starts a run as the push lands in the inbox, so the state lock can be held for a while; a push
+	// waits for it, up to the wait, and then fails saying so.
+	wait := cmp.Or(e.ReceiveWait, receiveWait)
+	until := time.Now().Add(wait)
+	if err := h.enrolledWhenFree(ctx, until); err != nil {
+		return lockWaited(err, wait)
 	}
 	tr, err := h.transport()
 	if err != nil {
@@ -79,9 +86,9 @@ func receive(ctx context.Context, e Env, _ []string) error {
 		ran = true
 		h.begin(ctx, in)
 	}}
-	rep, err := h.pipelineRun(ctx, t, true, nil)
+	rep, err := h.pipelineRun(ctx, t, true, nil, until)
 	if !ran {
-		return err
+		return lockWaited(err, wait)
 	}
 	ans := &pushanswer.Answer{Applied: h.applied(ctx), Dangers: uint64(len(rep.Dangers)),
 		Grants:  tallyOf(rep.Pulled.Grants, objectsOf(push.Items, wire.KindGrants)),
@@ -92,6 +99,24 @@ func receive(ctx context.Context, e Env, _ []string) error {
 		err = errNotLanded
 	}
 	return errors.Join(err, aerr)
+}
+
+// enrolledWhenFree is [host.enrolment] taken as soon as no run holds the state lock, until the wall clock reaches until.
+func (h *host) enrolledWhenFree(ctx context.Context, until time.Time) error {
+	ctx, cancel := context.WithDeadline(ctx, until)
+	defer cancel()
+	return h.locked(ctx, h.e.Pull.Poll, func() error {
+		_, err := h.store.Enrolment(ctx)
+		return err
+	})
+}
+
+// lockWaited says how long receive waited when err is a lock that another run still held.
+func lockWaited(err error, wait time.Duration) error {
+	if !errors.Is(err, state.ErrLocked) {
+		return err
+	}
+	return fmt.Errorf("%w; receive waited %s for that run to end", err, wait)
 }
 
 // refusalTexts are the answer's words for each refused line, then each refused object. Each is made printable and held to

@@ -111,6 +111,7 @@ type rig struct {
 	usersErr                        error
 	usersHang                       bool
 	usersBound                      time.Duration
+	receiveWait                     time.Duration
 	judged                          EnrolFacts
 	judgedErr                       error
 	judgedFor, sudoUser             string
@@ -248,7 +249,7 @@ func (r *rig) env(stdin string) Env {
 	}
 	return Env{
 		CA:   ca,
-		Exit: exit, HardBound: r.hardBound, UsersBound: r.usersBound,
+		Exit: exit, HardBound: r.hardBound, UsersBound: r.usersBound, ReceiveWait: r.receiveWait,
 		Stdin: strings.NewReader(stdin), Stdout: &r.out, Stderr: &r.errOut, Root: r.root, SudoUser: r.sudoUser, Paths: r.paths,
 		Layout: func() (spool.Layout, error) {
 			return spool.Layout{RootUID: os.Getuid(), SyncUID: os.Getuid(), SyncGID: os.Getgid()}, nil
