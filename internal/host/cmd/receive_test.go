@@ -10,6 +10,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/tilism-labs/tlmaccess/internal/host/apply"
 	"github.com/tilism-labs/tlmaccess/internal/host/hostspool"
@@ -172,6 +173,36 @@ func TestReceiveAnswersWhatItsRunDidAndExitsOneUnlessEveryObjectLanded(t *testin
 				if _, err := pushanswer.Decode([]byte(strings.TrimSuffix(r.out.String(), "\n"))); err != nil {
 					t.Errorf("receive printed %q, which pushanswer.Decode refuses: %v", r.out.String(), err)
 				}
+			}
+		})
+	}
+}
+
+func TestReceiveWaitsBoundedForARunThatHoldsTheStateLock(t *testing.T) {
+	for _, c := range []struct {
+		name    string
+		release time.Duration
+		code    int
+		note    string
+	}{
+		{"the run ends within the wait", 50 * time.Millisecond, exitOK, ""},
+		{"the run outlasts the wait", time.Hour, exitFail, "receive waited 500ms for that run to end"},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			r := newRig(t).enrolled(testTenant)
+			r.pipe = &fakePipeline{r: r, locks: true, rep: apply.Report{Pulled: hostspool.Pulled{Grants: hostspool.Tally{verify.Accepted: 1}}}}
+			r.receiveWait = 500 * time.Millisecond
+			unlock, err := r.store().Lock(t.Context())
+			must(t, err)
+			released := time.AfterFunc(c.release, func() { must(t, unlock()) })
+			defer func() {
+				if released.Stop() {
+					must(t, unlock())
+				}
+			}()
+			code, _, _ := r.receive(strings.NewReader(push(t, 1)))
+			if code != c.code || !strings.Contains(r.errOut.String(), c.note) || (c.note == "" && r.errOut.Len() > 0) {
+				t.Errorf("receive exited %d with %q; want %d and %q", code, r.errOut.String(), c.code, c.note)
 			}
 		})
 	}

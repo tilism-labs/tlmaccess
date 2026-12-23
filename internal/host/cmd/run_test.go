@@ -36,11 +36,20 @@ type fakePipeline struct {
 	first    *verify.Signed
 	verdict  verify.Verdict
 	between  func()
+	// locks makes Run take the state lock first, as the real pipeline does.
+	locks bool
 }
 
 var errKilledRun = errors.New("the run was killed")
 
 func (f *fakePipeline) Run(ctx context.Context, t apply.Trigger, body func(context.Context) error) (apply.Report, error) {
+	if f.locks {
+		unlock, err := f.store.Lock(ctx)
+		if err != nil {
+			return apply.Report{}, err
+		}
+		defer func() { must(f.r.t, unlock()) }()
+	}
 	f.seen = nil
 	if t.Last != nil {
 		if last, had, err := t.Last(); had && err == nil {

@@ -72,7 +72,7 @@ func run(ctx context.Context, e Env, args []string) error {
 		h.rejudge(ctx, in)
 		h.begin(ctx, in)
 	}
-	rep, err := h.pipelineRun(ctx, t, false, nil)
+	rep, err := h.pipelineRun(ctx, t, false, nil, time.Time{})
 	if err != nil {
 		return err
 	}
@@ -183,7 +183,7 @@ func (h *host) mark(st spool.Status) {
 // pipelineRun is 1 apply run of a verb, with body as its body. Its End commits a pending join under which a document has
 // applied, writes the applied report before the lock goes, when asked or when it is due, and then clears the running mark
 // that Begin made.
-func (h *host) pipelineRun(ctx context.Context, t apply.Trigger, asked bool, body func(context.Context, Pipeline) error) (apply.Report, error) {
+func (h *host) pipelineRun(ctx context.Context, t apply.Trigger, asked bool, body func(context.Context, Pipeline) error, until time.Time) (apply.Report, error) {
 	p, err := h.e.Pipeline(ctx, h.store, h.v)
 	if err != nil {
 		return apply.Report{}, err
@@ -202,7 +202,7 @@ func (h *host) pipelineRun(ctx context.Context, t apply.Trigger, asked bool, bod
 	if body != nil {
 		inner = func(ctx context.Context) error { return body(ctx, p) }
 	}
-	rep, err := p.Run(ctx, t, inner)
+	rep, err := h.runFree(ctx, p, t, inner, until)
 	for _, d := range rep.Dangers {
 		noteDanger(h.e, "%s", d)
 	}
@@ -210,6 +210,22 @@ func (h *host) pipelineRun(ctx context.Context, t apply.Trigger, asked bool, bod
 		note(h.e, "%s", s)
 	}
 	return rep, err
+}
+
+// runFree runs p, and while another run holds the state lock tries again every poll until the wall clock reaches until; a
+// zero until runs it once. A run that finds the lock held has done nothing, so trying again repeats nothing.
+func (h *host) runFree(ctx context.Context, p Pipeline, t apply.Trigger, inner func(context.Context) error, until time.Time) (apply.Report, error) {
+	for {
+		rep, err := p.Run(ctx, t, inner)
+		if !errors.Is(err, state.ErrLocked) || !time.Now().Before(until) {
+			return rep, err
+		}
+		select {
+		case <-ctx.Done():
+			return rep, err
+		case <-time.After(h.e.Pull.Poll):
+		}
+	}
 }
 
 // reportRun writes the applied report when asked or when it is due. A rolled-back host writes none, since one that

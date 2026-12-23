@@ -6,6 +6,7 @@ import (
 	"context"
 	"errors"
 	"flag"
+	"time"
 
 	"github.com/tilism-labs/tlmaccess/internal/host/apply"
 	"github.com/tilism-labs/tlmaccess/internal/hostanswer"
@@ -96,5 +97,5 @@ func oneShot(ctx context.Context, e Env, t apply.Trigger, body func(context.Cont
 	if _, err := h.enrolment(ctx); err != nil {
 		return apply.Report{}, err
 	}
-	return h.pipelineRun(ctx, t, true, body)
+	return h.pipelineRun(ctx, t, true, body, time.Time{})
 }

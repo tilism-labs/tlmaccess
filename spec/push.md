@@ -83,7 +83,7 @@ The SHA-256 of the object is `b7d4ea7a10d96286fbadac15c3f6d14ae2289d9315aef165a4
 
 ## What the host does with a push
 
-A push that passes the framing checks is 1 run of the host's apply under its state lock, as a run over its own inbox is. A host that cannot take the lock exits with status 1, changes nothing and writes no answer, and the device pushes again. The host does the following. (no vector: a sequence of host actions over its applied state, which internal/host/cmd's tests cover, except a held lock, which no test holds yet)
+A push that passes the framing checks is 1 run of the host's apply under its state lock, as a run over its own inbox is. A host that finds the lock held, as it is while a run that sync's path unit started goes on, waits for it for up to 9 minutes, a quarter of the bound at which a run exits itself, so that the push and its own run still end inside that bound. A host that still cannot take the lock exits with status 1, changes nothing and writes no answer, and the device pushes again. The host does the following. (no vector: a sequence of host actions over its applied state, which internal/host/cmd's tests cover, a held lock included)
 
 1. It judges each line by the envelope section above. A line that fails is not read further and counts in `unread` of the answer.
 2. It verifies each grants document as bundle.md says, in "What a host verifies, in order", and each revocation record as revocation.md says, in "What a host verifies, in order". A host MUST give a pushed object no trust that the same object delivered by its own sync would not get, and MUST NOT skip a check because the object came by push. (no vector: needs host state)
