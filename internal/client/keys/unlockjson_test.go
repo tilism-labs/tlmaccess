@@ -14,6 +14,7 @@ import (
 	"github.com/tilism-labs/tlmaccess/internal/client/readagent"
 	"github.com/tilism-labs/tlmaccess/internal/client/secretstore"
 	"github.com/tilism-labs/tlmaccess/internal/signer"
+	"github.com/tilism-labs/tlmaccess/internal/testexe"
 )
 
 func promptLoggingAskpass(t *testing.T, answer string, fail bool) (program, log string) {
@@ -26,9 +27,7 @@ func promptLoggingAskpass(t *testing.T, answer string, fail bool) (program, log 
 	} else {
 		script += "echo '" + answer + "'\n"
 	}
-	if err := os.WriteFile(program, []byte(script), 0o700); err != nil { //nolint:gosec // G306: a script that the test runs
-		t.Fatal(err)
-	}
+	testexe.Write(t, program, script)
 	return program, log
 }
 

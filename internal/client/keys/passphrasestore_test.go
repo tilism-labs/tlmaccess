@@ -21,6 +21,7 @@ import (
 
 	"github.com/tilism-labs/tlmaccess/internal/client/readagent"
 	"github.com/tilism-labs/tlmaccess/internal/client/secretstore"
+	"github.com/tilism-labs/tlmaccess/internal/testexe"
 )
 
 func serveHolder(t *testing.T) func(context.Context, func(string) string, string, ssh.PublicKey, []byte) error {
@@ -90,9 +91,7 @@ func countingAskpass(t *testing.T, answer string) (program, runs string) {
 	t.Helper()
 	dir := t.TempDir()
 	program, runs = filepath.Join(dir, "askpass"), filepath.Join(dir, "runs")
-	if err := os.WriteFile(program, []byte("#!/bin/sh\necho run >> '"+runs+"'\necho '"+answer+"'\n"), 0o700); err != nil { //nolint:gosec // G306: a script that the test runs
-		t.Fatal(err)
-	}
+	testexe.Write(t, program, "#!/bin/sh\necho run >> '"+runs+"'\necho '"+answer+"'\n")
 	return program, runs
 }
 

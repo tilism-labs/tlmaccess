@@ -21,6 +21,7 @@ import (
 	"github.com/tilism-labs/tlmaccess/internal/client/localstate"
 	"github.com/tilism-labs/tlmaccess/internal/client/secretstore/secretstoretest"
 	"github.com/tilism-labs/tlmaccess/internal/signer"
+	"github.com/tilism-labs/tlmaccess/internal/testexe"
 	"github.com/tilism-labs/tlmaccess/pkg/names"
 	"github.com/tilism-labs/tlmaccess/pkg/readauth"
 	"github.com/tilism-labs/tlmaccess/pkg/svc"
@@ -41,10 +42,7 @@ const fakeKeygenScript = "#!/bin/sh\n" +
 func runFakeKeygen(t *testing.T, input string) (handle, prompt string) {
 	t.Helper()
 	bin := t.TempDir()
-	writeFile(t, filepath.Join(bin, "ssh-keygen"), fakeKeygenScript)
-	if err := os.Chmod(filepath.Join(bin, "ssh-keygen"), 0o700); err != nil { //nolint:gosec // G302: a script of the test's own that has to run
-		t.Fatal(err)
-	}
+	testexe.Write(t, filepath.Join(bin, "ssh-keygen"), fakeKeygenScript)
 	t.Setenv("PATH", bin)
 	var seen bytes.Buffer
 	a := New(func(string) string { return "" })

@@ -10,6 +10,7 @@ import (
 	"github.com/tilism-labs/tlmaccess/internal/client/hosts"
 	"github.com/tilism-labs/tlmaccess/internal/client/sshconfig"
 	"github.com/tilism-labs/tlmaccess/internal/enroltest"
+	"github.com/tilism-labs/tlmaccess/internal/testexe"
 	"github.com/tilism-labs/tlmaccess/pkg/policydoc"
 )
 
@@ -132,8 +133,6 @@ func ownerConfigDir(t *testing.T) (dir, exe string) {
 	}
 	t.Cleanup(func() { _ = os.RemoveAll(dir) })
 	exe = filepath.Join(dir, "ensure-stub")
-	if err := os.WriteFile(exe, []byte("#!/bin/sh\nexit 0\n"), 0o700); err != nil { //nolint:gosec // G306: a script that the test runs, in its own temporary directory
-		t.Fatal(err)
-	}
+	testexe.Write(t, exe, "#!/bin/sh\nexit 0\n")
 	return dir, exe
 }

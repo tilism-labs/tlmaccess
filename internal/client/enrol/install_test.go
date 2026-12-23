@@ -20,6 +20,7 @@ import (
 	"github.com/tilism-labs/tlmaccess/internal/client/ownerssh"
 	"github.com/tilism-labs/tlmaccess/internal/enroltest"
 	"github.com/tilism-labs/tlmaccess/internal/release"
+	"github.com/tilism-labs/tlmaccess/internal/testexe"
 	"github.com/tilism-labs/tlmaccess/packaging"
 	"github.com/tilism-labs/tlmaccess/pkg/hostreport"
 	"github.com/tilism-labs/tlmaccess/pkg/sshsig"
@@ -604,9 +605,7 @@ func TestSudoCommandsFindNoProgramThroughPATH(t *testing.T) {
 			planted, marks, tmp := t.TempDir(), t.TempDir(), t.TempDir()
 			for _, program := range []string{"sh", "uname", "mktemp", "tar", "rm", "tlmaccess-apply"} {
 				stub := "#!/bin/sh\n: > '" + filepath.Join(marks, program) + "'\n"
-				if err := os.WriteFile(filepath.Join(planted, program), []byte(stub), 0o755); err != nil { //nolint:gosec // G306: a look-alike program has to be executable
-					t.Fatal(err)
-				}
+				testexe.Write(t, filepath.Join(planted, program), stub)
 			}
 			cmd := exec.CommandContext(t.Context(), "sh", "-c", strings.TrimPrefix(command, "sudo -n ")) //nolint:gosec // G204: the package's own constant command
 			cmd.Env = []string{"PATH=" + planted + ":" + os.Getenv("PATH"), "TMPDIR=" + tmp}

@@ -3,19 +3,18 @@ package journey
 import (
 	"context"
 	"errors"
-	"os"
 	"path/filepath"
 	"testing"
 	"time"
+
+	"github.com/tilism-labs/tlmaccess/internal/testexe"
 )
 
 func fakeTilism(t *testing.T, script string) *Tilism {
 	t.Helper()
 	dir := t.TempDir()
 	bin := filepath.Join(dir, "tlmaccess")
-	if err := os.WriteFile(bin, []byte("#!/bin/sh\n"+script), 0o755); err != nil { //nolint:gosec // G306: the script must be executable
-		t.Fatal(err)
-	}
+	testexe.Write(t, bin, "#!/bin/sh\n"+script)
 	tl, err := NewTilism(bin, dir)
 	if err != nil {
 		t.Fatal(err)

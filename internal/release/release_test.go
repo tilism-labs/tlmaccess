@@ -19,6 +19,7 @@ import (
 	"golang.org/x/crypto/ssh"
 
 	"github.com/tilism-labs/tlmaccess/internal/sshsigtest"
+	"github.com/tilism-labs/tlmaccess/internal/testexe"
 	"github.com/tilism-labs/tlmaccess/pkg/sshsig"
 )
 
@@ -131,9 +132,7 @@ func refusingKeygen(t *testing.T) string {
 	path := filepath.Join(t.TempDir(), "ssh-keygen")
 	body := "#!/bin/sh\nin=$(cat)\ncase \"$in\" in *tlmaccess-apply-linux-amd64*) echo 'Could not verify signature.'; echo 'stand-in refusal' >&2; exit 255;; esac\n" +
 		"printf %s \"$in\" | exec " + real + " \"$@\"\n"
-	if err := os.WriteFile(path, []byte(body), 0o700); err != nil { //nolint:gosec // G306: a stand-in has to be executable
-		t.Fatal(err)
-	}
+	testexe.Write(t, path, body)
 	return path
 }
 

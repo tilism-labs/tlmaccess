@@ -25,6 +25,7 @@ import (
 	"github.com/tilism-labs/tlmaccess/internal/client/publish"
 	"github.com/tilism-labs/tlmaccess/internal/client/secretstore"
 	"github.com/tilism-labs/tlmaccess/internal/signer"
+	"github.com/tilism-labs/tlmaccess/internal/testexe"
 )
 
 func publicKeyLine(t *testing.T) string {
@@ -203,9 +204,7 @@ func TestKeyUnlockExitCodes(t *testing.T) {
 			askpass := ""
 			if tc.askpassFails {
 				askpass = filepath.Join(dir, "askpass")
-				if err := os.WriteFile(askpass, []byte("#!/bin/sh\nexit 1\n"), 0o700); err != nil { //nolint:gosec // G306: a script that the test runs
-					t.Fatal(err)
-				}
+				testexe.Write(t, askpass, "#!/bin/sh\nexit 1\n")
 			}
 			getenv := func(k string) string {
 				switch k {

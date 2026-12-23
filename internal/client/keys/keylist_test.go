@@ -11,6 +11,7 @@ import (
 	"github.com/tilism-labs/tlmaccess/internal/nonettest"
 	"github.com/tilism-labs/tlmaccess/internal/signer"
 	"github.com/tilism-labs/tlmaccess/internal/signer/signertest"
+	"github.com/tilism-labs/tlmaccess/internal/testexe"
 )
 
 const (
@@ -48,9 +49,7 @@ func TestKeyListJSONMatchesTheFullExampleOfJSONMd(t *testing.T) {
 	w := newWorld(t, "", presence)
 	dir := t.TempDir()
 	script := filepath.Join(dir, "mac-signer")
-	if err := os.WriteFile(script, []byte("#!/bin/sh\n: >\"$0.ran\"\n"), 0o700); err != nil { //nolint:gosec // G306: a program that the test would see run
-		t.Fatal(err)
-	}
+	testexe.Write(t, script, "#!/bin/sh\n: >\"$0.ran\"\n")
 	handles := map[string]string{"backup-1": filepath.Join(dir, "backup-1-handle"), "phone": filepath.Join(dir, "phone-handle")}
 	for _, path := range handles {
 		if err := os.WriteFile(path, []byte("handle"), 0o600); err != nil {

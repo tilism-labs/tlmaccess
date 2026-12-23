@@ -12,6 +12,7 @@ import (
 	"github.com/tilism-labs/tlmaccess/internal/client/gate"
 	"github.com/tilism-labs/tlmaccess/internal/client/localstate"
 	"github.com/tilism-labs/tlmaccess/internal/signer"
+	"github.com/tilism-labs/tlmaccess/internal/testexe"
 	"github.com/tilism-labs/tlmaccess/pkg/names"
 )
 
@@ -54,9 +55,7 @@ func TestKeyStepAsksAKeyFilePassphraseOnce(t *testing.T) {
 	writeFile(t, path, string(handle))
 	asked := filepath.Join(t.TempDir(), "asked")
 	program := filepath.Join(t.TempDir(), "askpass")
-	if err := os.WriteFile(program, []byte("#!/bin/sh\necho asked >> '"+asked+"'\necho 'a passphrase'\n"), 0o700); err != nil { //nolint:gosec // G306: a script that the test runs
-		t.Fatal(err)
-	}
+	testexe.Write(t, program, "#!/bin/sh\necho asked >> '"+asked+"'\necho 'a passphrase'\n")
 	t.Setenv("SSH_ASKPASS", program)
 	t.Setenv("SSH_ASKPASS_REQUIRE", "")
 	if _, err := w.admin.checked(t.Context(), "laptop", signer.Config{Kind: signer.KindFile, Path: path}, names.OwnerKeyFile); err != nil {
