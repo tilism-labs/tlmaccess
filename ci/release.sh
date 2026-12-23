@@ -5,7 +5,8 @@
 # and the Linux CLI. Nothing is signed here: the release key's holder signs the 3 lists with
 #   ssh-keygen -Y sign -n tlmaccess-release -f KEY OUT/linux-amd64/SHA256SUMS OUT/linux-arm64/SHA256SUMS OUT/github/SHA256SUMS
 # ci/release.sh pack OUT then checks the signatures and tars each target directory into github/. A tarball is not in
-# github/SHA256SUMS, because the directory in it carries its own signed list.
+# github/SHA256SUMS, because the directory in it carries its own signed list. ci/release.sh publish VERSION, in a clone of
+# the GitHub repo that holds the signed, annotated tag VERSION, pushes the tag and then publishes the draft release.
 set -euo pipefail
 export LC_ALL=C
 die() { echo "release.sh: $*" >&2; exit 1; }
@@ -63,8 +64,22 @@ pack() {
 	done
 }
 
+publish() {
+	[ "$(git cat-file -t "$version" 2>/dev/null)" = tag ] && [[ $(git cat-file -p "$version") == *"-----BEGIN SSH SIGNATURE-----"* ]] ||
+		die "$version must be an annotated tag with an SSH signature"
+	[ "$(gh release view "$version" --json isDraft,targetCommitish --jq '"\(.isDraft) \(.targetCommitish)"')" = \
+		"true $(git rev-parse "$version^{commit}")" ] || die "no draft release $version that targets the tag's commit"
+	# Publishing a release whose tag GitHub lacks makes GitHub create an unsigned, lightweight one, so the signed tag goes
+	# first, and a failed push stops the script under set -o pipefail.
+	git push origin "refs/tags/$version"
+	[ "$(git ls-remote origin "refs/tags/$version" | cut -f1)" = "$(git rev-parse "$version")" ] ||
+		die "origin's $version is not this tag"
+	gh release edit "$version" --draft=false
+}
+
 case ${1-}:$# in
 build:3) version=$2; out=$3; build ;;
 pack:2) out=$2; pack ;;
-*) die "usage: ci/release.sh build VERSION OUT | pack OUT" ;;
+publish:2) version=$2; publish ;;
+*) die "usage: ci/release.sh build VERSION OUT | pack OUT | publish VERSION" ;;
 esac
