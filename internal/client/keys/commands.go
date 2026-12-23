@@ -16,6 +16,7 @@ import (
 	"github.com/tilism-labs/tlmaccess/internal/client/localstate"
 	"github.com/tilism-labs/tlmaccess/pkg/names"
 	"github.com/tilism-labs/tlmaccess/pkg/policydoc"
+	"github.com/tilism-labs/tlmaccess/pkg/svc"
 )
 
 // readState reads the owner state for a command that only looks at it. state.json is replaced as a whole, so such a
@@ -179,7 +180,12 @@ func (a Admin) List(asJSON bool) error {
 
 func (a Admin) printListing(l keyListing) error {
 	fact := func(name, text string) { a.say(a.Out, "%-10s%s\n", name, text) }
-	if acct := l.Account; acct != nil {
+	// An account with no service records a reserved URL and pin, which name no service, so the text leaves them out; the JSON
+	// keeps them, as cmd/tlmaccess/JSON.md has it.
+	if acct := l.Account; acct != nil && acct.Service == svc.LocalURL {
+		fact("account", acct.Tenant)
+		fact("service", "none, as this device runs the account")
+	} else if acct != nil {
 		fact("account", acct.Tenant)
 		fact("service", acct.Service)
 		fact("pin", acct.Pin)

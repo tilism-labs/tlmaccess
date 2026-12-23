@@ -23,7 +23,7 @@ const MaxReportAge = 135 * time.Second
 // shows the cause.
 var ErrNoFreshReport = errors.New("enrol: the host has no fresh applied-state report that verifies under its key document")
 
-// ErrNoReport is a coordination service that holds no applied-state report for the host. A caller shows it as a host that
+// ErrNoReport is a coordination service, or for an account with no service this device, that holds no applied-state report for the host. A caller shows it as a host that
 // never reported, and never reads it as a clean report.
 var ErrNoReport = errors.New("enrol: the coordination service holds no applied-state report for the host")
 
@@ -164,6 +164,8 @@ func ReportUnder(ctx context.Context, r KeyDocRead, doc hostreport.KeyDoc) (host
 	switch {
 	case err != nil:
 		return hostreport.AppliedReport{}, &CallError{What: "the applied-state report of " + r.Host, Err: err}
+	case !ok && r.Service.Local():
+		return hostreport.AppliedReport{}, &plainError{"this device holds no applied-state report from " + r.Host + ", which comes with its answer to a push", ErrNoReport}
 	case !ok:
 		return hostreport.AppliedReport{}, &plainError{"the service holds no applied-state report for " + r.Host, ErrNoReport}
 	}

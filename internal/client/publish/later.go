@@ -637,9 +637,10 @@ func (p Publisher) compileNext(ctx context.Context, paths localstate.Paths, serv
 	var r overCompiled
 	var err error
 	// A publish that moves the CA or adds a device has its own change, and the hosted CA is bound only for the head's plain one.
+	// An account with no service has no hosted CA, and its agents sign their own logins.
 	var hostedMove *CAMove
 	var declined *hostedDeclined
-	if hosted != nil && move == nil && add == nil {
+	if hosted != nil && move == nil && add == nil && !service.Local() {
 		var bindErr error
 		if hostedMove, declined, bindErr = p.hostedMoveOf(ctx, paths, service, *s, followed, *hosted); bindErr != nil {
 			return compiled{}, bindErr

@@ -298,7 +298,7 @@ func (p Publisher) chainHeads(ctx context.Context, paths localstate.Paths, servi
 	for _, server := range slices.Sorted(maps.Keys(served)) {
 		l := latest[server]
 		if l.NotFresh != nil { // every refusal of ReadLatest wraps enrol.ErrNoFreshReport, so none of them aborts the publish
-			heads[server], bases[server], lines[server] = served[server].head, served[server].entries(), unconfirmedLine(server, served[server].head, l.NotFresh)
+			heads[server], bases[server], lines[server] = served[server].head, served[server].entries(), unconfirmedLine(server, served[server].head, l.NotFresh, service.Local())
 			continue
 		}
 		report := l.Report
@@ -307,13 +307,13 @@ func (p Publisher) chainHeads(ctx context.Context, paths localstate.Paths, servi
 		}
 		base, chain, unconfirmed, err := reader.chainBase(ctx, server, served[server], report)
 		if err != nil {
-			stuck[server] = fmt.Sprintf("the document that the host of %q runs can't be placed on the chain that the coordination service holds: %v", server, err)
+			stuck[server] = fmt.Sprintf("the document that the host of %q runs can't be placed on the chain that %s holds: %v", server, holderOf(service), err)
 			continue
 		}
 		heads[server], bases[server] = base, chain
 		switch {
 		case unconfirmed != nil:
-			lines[server] = unconfirmedLine(server, base, unconfirmed)
+			lines[server] = unconfirmedLine(server, base, unconfirmed, service.Local())
 		case base.Reverted():
 			revert, _ := enrol.Reverted(report)
 			lines[server] = revertedLine(server, base, revert.Undone.Version)
@@ -344,9 +344,24 @@ func revertedLine(server string, base policy.Head, undone uint64) string {
 		server, base.Grants.Version, canon.Quote([]byte(base.Hash)), undone, base.NextVersion())
 }
 
-func unconfirmedLine(server string, head policy.Head, cause error) string {
-	return fmt.Sprintf("the host of %s is unconfirmed: %v. Its next access rules follow the ones that the service serves, as version %d.",
-		server, cause, head.NextVersion())
+// holderOf names what holds the account's chain of policies: the coordination service, or this device for an account with no
+// service.
+func holderOf(service *svc.Service) string {
+	if service.Local() {
+		return "this device"
+	}
+	return "the coordination service"
+}
+
+// unconfirmedLine names where the access rules that the next ones follow are kept, which for an account with no service is this
+// device.
+func unconfirmedLine(server string, head policy.Head, cause error, local bool) string {
+	from := "the service serves"
+	if local {
+		from = "this device published last"
+	}
+	return fmt.Sprintf("the host of %s is unconfirmed: %v. Its next access rules follow the ones that %s, as version %d.",
+		server, cause, from, head.NextVersion())
 }
 
 func hostNames(doc policydoc.Doc) []string {
