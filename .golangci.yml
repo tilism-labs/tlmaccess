@@ -39,6 +39,8 @@ linters:
           deny:
             - pkg: github.com/tilism-labs/tlmaccess/internal/testtier
               desc: it sorts tests into CI tiers, and only a test may import it
+            - pkg: github.com/tilism-labs/tlmaccess/internal/testexe
+              desc: it writes the programs that tests run, and only a test may import it
         helperentry:
           files:
             - "!**/cmd/tlmaccess/archive.go"

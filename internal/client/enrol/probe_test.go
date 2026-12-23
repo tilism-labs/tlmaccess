@@ -17,6 +17,7 @@ import (
 	"github.com/tilism-labs/tlmaccess/internal/client/hosts"
 	"github.com/tilism-labs/tlmaccess/internal/client/ownerssh"
 	"github.com/tilism-labs/tlmaccess/internal/enroltest"
+	"github.com/tilism-labs/tlmaccess/internal/testexe"
 )
 
 const (
@@ -314,9 +315,7 @@ func TestKRLListingCommandEndsWithTheStatusOfWhatItSaw(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			stubs, scratch := t.TempDir(), t.TempDir()
 			if tt.keygen != "" {
-				if err := os.WriteFile(filepath.Join(stubs, "ssh-keygen"), []byte("#!/bin/sh\n"+tt.keygen+"\n"), 0o700); err != nil { //nolint:gosec // G306: a script of the test's, which sh runs
-					t.Fatal(err)
-				}
+				testexe.Write(t, filepath.Join(stubs, "ssh-keygen"), "#!/bin/sh\n"+tt.keygen+"\n")
 			}
 			cmd := exec.CommandContext(t.Context(), "sh", "-c", krlListingCommand)
 			cmd.Env = append(os.Environ(), "PATH="+stubs+":"+os.Getenv("PATH"), "TMPDIR="+scratch)

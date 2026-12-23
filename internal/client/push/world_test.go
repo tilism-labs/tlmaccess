@@ -24,6 +24,7 @@ import (
 	"github.com/tilism-labs/tlmaccess/internal/enroltest"
 	"github.com/tilism-labs/tlmaccess/internal/sigdoc"
 	"github.com/tilism-labs/tlmaccess/internal/sshsigtest"
+	"github.com/tilism-labs/tlmaccess/internal/testexe"
 	"github.com/tilism-labs/tlmaccess/pkg/bundle"
 	"github.com/tilism-labs/tlmaccess/pkg/hostreport"
 	"github.com/tilism-labs/tlmaccess/pkg/policydoc"
@@ -81,9 +82,7 @@ func newWorld(t *testing.T, serverNames ...string) *world {
 		t.Fatal(err)
 	}
 	w.exe = filepath.Join(dir, "ensure-stub")
-	if err := os.WriteFile(w.exe, []byte("#!/bin/sh\nexit 0\n"), 0o700); err != nil { //nolint:gosec // G306: a script that the test runs, in its own temporary directory
-		t.Fatal(err)
-	}
+	testexe.Write(t, w.exe, "#!/bin/sh\nexit 0\n")
 	for _, name := range serverNames {
 		s := newReceiveServer(t, answerOf(0, okAnswer))
 		w.servers[name] = s

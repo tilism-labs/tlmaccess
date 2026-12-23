@@ -22,6 +22,7 @@ import (
 	"golang.org/x/crypto/ssh"
 
 	coordclient "github.com/tilism-labs/tlmaccess/internal/client/coordinator"
+	"github.com/tilism-labs/tlmaccess/internal/testexe"
 	"github.com/tilism-labs/tlmaccess/pkg/agentdoc"
 	"github.com/tilism-labs/tlmaccess/pkg/policydoc"
 	approverv1 "github.com/tilism-labs/tlmaccess/pkg/proto/approver/v1"
@@ -206,9 +207,7 @@ func TestStartRefusesWhatTheFilesAndTheWiringCannotBelieve(t *testing.T) {
 		{"an ssh-keygen that fails the verifier's probe", func(t *testing.T, _ *approverSetup) {
 			bin := t.TempDir() // not the scratch directory, which the build image mounts without exec
 			program := filepath.Join(bin, "ssh-keygen")
-			if err := os.WriteFile(program, []byte("#!/bin/sh\nexit 1\n"), 0o700); err != nil { //nolint:gosec // G306: a test program that must be executable
-				t.Fatal(err)
-			}
+			testexe.Write(t, program, "#!/bin/sh\nexit 1\n")
 			t.Setenv("PATH", bin)
 		}, sshsig.ErrOpenSSHUnsupported},
 	} {

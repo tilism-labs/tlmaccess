@@ -12,6 +12,7 @@ import (
 
 	"github.com/tilism-labs/tlmaccess/internal/client/localstate"
 	"github.com/tilism-labs/tlmaccess/internal/signer"
+	"github.com/tilism-labs/tlmaccess/internal/testexe"
 )
 
 const echoBody = `case "$2" in
@@ -26,9 +27,7 @@ func installCredsStub(t *testing.T, version, body string) credsStub {
 	dir := t.TempDir()
 	script := fmt.Sprintf("#!/bin/sh\nd=%q\nif [ \"$1\" = --version ]; then echo %q; exit 0; fi\n"+
 		"printf '%%s\\n' \"$@\" > \"$d/argv\"\nenv > \"$d/env\"\ncat > \"$d/stdin\"\n%s\n", dir, version, body)
-	if err := os.WriteFile(filepath.Join(dir, credsProgram), []byte(script), 0o700); err != nil { //nolint:gosec // G306: the stub must be executable
-		t.Fatal(err)
-	}
+	testexe.Write(t, filepath.Join(dir, credsProgram), script)
 	t.Setenv("PATH", dir+string(os.PathListSeparator)+os.Getenv("PATH"))
 	return credsStub{dir}
 }

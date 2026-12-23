@@ -24,6 +24,7 @@ import (
 	"github.com/tilism-labs/tlmaccess/internal/client/localstate"
 	"github.com/tilism-labs/tlmaccess/internal/signer"
 	"github.com/tilism-labs/tlmaccess/internal/signer/signertest"
+	"github.com/tilism-labs/tlmaccess/internal/testexe"
 	"github.com/tilism-labs/tlmaccess/pkg/policydoc"
 	commonv1 "github.com/tilism-labs/tlmaccess/pkg/proto/common/v1"
 	ownerv1 "github.com/tilism-labs/tlmaccess/pkg/proto/owner/v1"
@@ -159,9 +160,7 @@ func newWorld(t *testing.T, edits ...func(*policydoc.Doc)) *world {
 		t.Fatal(err)
 	}
 	exe := filepath.Join(dir, "ensure-stub")
-	if err := os.WriteFile(exe, []byte("#!/bin/sh\nexit 0\n"), 0o700); err != nil { //nolint:gosec // G306: a script that the test runs, in its own temporary directory
-		t.Fatal(err)
-	}
+	testexe.Write(t, exe, "#!/bin/sh\nexit 0\n")
 	w := &world{t: t, out: &bytes.Buffer{}, errOut: &bytes.Buffer{}, co: co, logPath: logPath, head: head, verifier: newVerifier(t), exe: exe}
 	w.admin = keys.New(getenv)
 	w.admin.Terminal, w.admin.In, w.admin.Out, w.admin.Err = true, strings.NewReader(""), w.out, w.errOut

@@ -17,6 +17,8 @@ import (
 	"time"
 
 	"golang.org/x/crypto/ssh"
+
+	"github.com/tilism-labs/tlmaccess/internal/testexe"
 )
 
 func hostKey(t *testing.T, seed byte, options, comment string) (line, fingerprint string) {
@@ -169,9 +171,7 @@ func runOnFakeHost(t *testing.T, build func(path string) string, edits ...hostEd
 		t.Fatal(err)
 	}
 	bin, work := t.TempDir(), t.TempDir()
-	if err := os.WriteFile(filepath.Join(work, "shim"), shim, 0o700); err != nil { //nolint:gosec // G306: a program that the fake host runs
-		t.Fatal(err)
-	}
+	testexe.Write(t, filepath.Join(work, "shim"), string(shim))
 	names := []string{"sudo", "sed", "touch", "rm", "tee", "dd", "mv", "cp", "ln", "chmod", "chown", "install", "mkdir", "env", "xargs", "sh", "bash",
 		"setpriv", "chroot"}
 	for name := range rules {
