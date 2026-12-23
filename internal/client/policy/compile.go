@@ -3,6 +3,7 @@ package policy
 import (
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
 
 	"github.com/tilism-labs/tlmaccess/internal/rootgroups"
@@ -31,6 +32,9 @@ type Sources struct {
 	// HeadUnknown is set only by [OwnerSources], whose offline check has no head, so the compile leaves the rule on carried
 	// pairs to `publish`, which checks against the real head.
 	HeadUnknown bool
+	// NoService is an account on no service, whose agents sign their own logins ([agentDelegations]). It is the owner
+	// state's word, because the offline check of an account with a service names no service either.
+	NoService bool
 }
 
 // Carried are the fields that every reader accepts and that a publish of policy.yaml never changes. The policy after a head
@@ -59,17 +63,56 @@ func (s Sources) setOn(doc *policydoc.Doc) {
 
 // setOn sets every field of doc that the file holds, and leaves the fields that [Sources] holds. It and [fileOf], its
 // reverse, are the only places that list the fields of a File.
+// The delegations that it sets are the file's and then each agent's own ([agentDelegations]), which reads the expiry, so the
+// sources go on doc first.
 func (f File) setOn(doc *policydoc.Doc) {
-	doc.Hosts, doc.Agents, doc.Roles, doc.Grants, doc.Delegations = f.Hosts, f.Agents, f.Roles, f.Grants, f.Delegations
+	doc.Hosts, doc.Agents, doc.Roles, doc.Grants = f.Hosts, f.Agents, f.Roles, f.Grants
 	doc.BreakGlass, doc.RoutineSyncHours = f.BreakGlass, f.RoutineSyncHours
+	doc.Delegations = f.Delegations
+	if f.AgentCAKeys.Len() > 0 {
+		all := slices.Collect(f.Delegations.All())
+		// [checkAgentCAs] refuses a file delegation beside an agent's own, so no ID repeats.
+		doc.Delegations, _ = policydoc.NewEntries(append(all, agentDelegations(*doc, f.AgentCAKeys)...)...)
+	}
 }
 
 // fileOf is the reverse of [File.setOn], so that the compile of a published document gives the grants documents that its
-// file gave.
+// file gave. In a document that names no coordinator, a delegation with the shape of an agent's own ([agentShaped]) goes back
+// to its agent as the ca_key. Every other delegation stays the file's, so that a compile keeps it or refuses it
+// ([checkAgentCAs]) and none is lost without a word.
 func fileOf(doc policydoc.Doc) File {
-	return File{Hosts: doc.Hosts, Agents: doc.Agents, Roles: doc.Roles, Grants: doc.Grants, Delegations: doc.Delegations,
+	f := File{Hosts: doc.Hosts, Agents: doc.Agents, Roles: doc.Roles, Grants: doc.Grants, Delegations: doc.Delegations,
 		BreakGlass: doc.BreakGlass, RoutineSyncHours: doc.RoutineSyncHours}
+	if !namesNoService(doc) {
+		return f
+	}
+	var caKeys []policydoc.Entry[string]
+	var kept []policydoc.Entry[policydoc.Delegation]
+	for d := range doc.Delegations.All() {
+		if !agentShaped(d) {
+			kept = append(kept, d)
+			continue
+		}
+		// An agent's own delegation whose agent the document no longer holds goes, so that no edit of the agents leaves one behind.
+		if _, held := doc.Agents.Get(d.Name); held {
+			caKeys = append(caKeys, policydoc.Entry[string]{Name: d.Name, Value: d.Value.Keys.At(0)})
+		}
+	}
+	f.AgentCAKeys, _ = policydoc.NewEntries(caKeys...)
+	f.Delegations, _ = policydoc.NewEntries(kept...)
+	return f
 }
+
+// agentShaped is whether d has the shape that [agentDelegations] gives an agent's own delegation: 1 key, certificates alone,
+// and a scope whose only agent is the one d is named for.
+func agentShaped(d policydoc.Entry[policydoc.Delegation]) bool {
+	s := d.Value.Scope
+	return d.Value.Keys.Len() == 1 && s.Kinds.Len() == 1 && s.Kinds.At(0) == kindCert && s.Agents.Len() == 1 && s.Agents.At(0) == d.Name
+}
+
+// namesNoService is whether doc, a published document, is of an account on no service, which names no coordinator. Every
+// document of an account with a service names one ([FirstSources] and [NextSources]).
+func namesNoService(doc policydoc.Doc) bool { return doc.Services.CoordinatorURL == "" }
 
 // unscanned judges every host by the root groups of every OS family, because no host has been scanned yet.
 func unscanned(string) rootgroups.Family { return rootgroups.Unknown }
@@ -78,9 +121,15 @@ func unscanned(string) rootgroups.Family { return rootgroups.Unknown }
 // as ParseDraft does, so a refusal of a rule or a limit comes from it first, then the rule that no publish makes a new pair
 // of grants that give the same access, and then CheckRootGroups.
 func Compile(f File, s Sources) (policydoc.Doc, []byte, error) {
+	if err := checkAgentCAs(f, s.NoService); err != nil {
+		return policydoc.Doc{}, nil, err
+	}
 	var doc policydoc.Doc
-	f.setOn(&doc)
 	s.setOn(&doc)
+	f.setOn(&doc)
+	if err := checkAgentGrants(doc, f, s.NoService); err != nil {
+		return policydoc.Doc{}, nil, err
+	}
 	raw, err := policydoc.Encode(&doc)
 	if err != nil {
 		return policydoc.Doc{}, nil, err

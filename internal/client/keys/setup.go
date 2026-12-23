@@ -119,6 +119,10 @@ func (a Admin) OwnerSetup(ctx context.Context, in machine.SetupInput) error {
 		if err := a.signUp(ctx, in, input, service); err != nil {
 			return err
 		}
+	case in.Local && s.waitsFor(waitAccount):
+		if err := recordLocalAccount(in.Paths.Owner); err != nil {
+			return err
+		}
 	case s.waitsFor(waitAccount):
 		return a.waitForToken(in.Paths.Owner)
 	}

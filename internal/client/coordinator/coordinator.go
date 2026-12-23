@@ -314,7 +314,7 @@ func newConnectClient(s *svc.Service, tenant, header string, sign Signer, opts .
 	if err != nil {
 		return nil, nil, fmt.Errorf("coordinator: %w", err)
 	}
-	hc, err := dial.Client(s, opts...)
+	hc, err := httpClient(s, opts...)
 	if err != nil {
 		return nil, nil, fmt.Errorf("coordinator: %w", err)
 	}

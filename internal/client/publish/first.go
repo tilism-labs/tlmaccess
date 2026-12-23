@@ -23,6 +23,7 @@ import (
 
 	"github.com/tilism-labs/tlmaccess/internal/client/changes"
 	"github.com/tilism-labs/tlmaccess/internal/client/coordinator"
+	"github.com/tilism-labs/tlmaccess/internal/client/enrol"
 	"github.com/tilism-labs/tlmaccess/internal/client/gate"
 	"github.com/tilism-labs/tlmaccess/internal/client/hostjoin"
 	"github.com/tilism-labs/tlmaccess/internal/client/hosts"
@@ -86,6 +87,9 @@ type Publisher struct {
 	// Exe is the tlmaccess program that the owner's ssh config runs as `ensure`. Only the commands that run ssh to an enrolled
 	// server as the owner need it.
 	Exe string
+	// PushOver sends a server what this device holds for it over an open session ([push.Pusher.Over]). An account on no
+	// service has no sync to fetch a policy, so host add pushes with it where it would ask the server to pull.
+	PushOver func(ctx context.Context, session *enrol.Session, server string) error
 	// onlyHead is the hash of the one head that a later publish may follow, and empty for any. A head that moved is
 	// [ErrHeadMoved].
 	onlyHead string

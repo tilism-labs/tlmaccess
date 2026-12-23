@@ -364,7 +364,7 @@ func (r *InviteRun) begin(ctx context.Context, paths localstate.Paths, s *keys.S
 	if err := r.refuseRevokedName(ctx); err != nil {
 		return nil, err
 	}
-	acct, err := keys.AccountOf(s.Tenant, s.CoordinatorURL, s.CoordinatorPin)
+	acct, err := keys.StoredAccount(s.Tenant, s.CoordinatorURL, s.CoordinatorPin)
 	if err != nil {
 		return nil, fmt.Errorf("a join token can't name this account: %w", err)
 	}

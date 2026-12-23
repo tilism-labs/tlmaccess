@@ -430,7 +430,7 @@ func (r *deviceRun) makeInvite(ctx context.Context, paths localstate.Paths, s *k
 	if err := r.token.ready(); err != nil {
 		return err
 	}
-	acct, err := keys.AccountOf(s.Tenant, s.CoordinatorURL, s.CoordinatorPin)
+	acct, err := keys.StoredAccount(s.Tenant, s.CoordinatorURL, s.CoordinatorPin)
 	if err != nil {
 		return fmt.Errorf("a device token can't name this account: %w", err)
 	}

@@ -4,6 +4,8 @@ import (
 	"context"
 	"errors"
 
+	"github.com/tilism-labs/tlmaccess/internal/client/agentdir"
+	"github.com/tilism-labs/tlmaccess/internal/client/localstate"
 	"github.com/tilism-labs/tlmaccess/internal/client/publish"
 	"github.com/tilism-labs/tlmaccess/internal/client/relaypin"
 )
@@ -14,7 +16,33 @@ func agentAddHandler(ctx context.Context, c *Call) error {
 	if len(c.Args) != 1 {
 		return &ExitError{ExitUsage, errors.New("agent add takes 1 agent name. Run tlmaccess help agent add for its form")}
 	}
+	if c.local() {
+		return agentAddExit(c.localAgentAdd(ctx, c.Args[0]))
+	}
 	return agentAddExit(agentPublisher(c).AddAgent(ctx, c.Args[0]))
+}
+
+// localAgentAdd is agent add on an account with no service: 1 approval makes the agent's directory and keys, publishes
+// and, once the command ends, pushes ([agentdir.Setup.AddLocal]).
+func (c *Call) localAgentAdd(ctx context.Context, name string) error {
+	p := agentPublisher(c)
+	_, s, err := p.Admin.Owner()
+	if err != nil {
+		return err
+	}
+	paths, err := localstate.Resolve(c.Admin.Getenv, c.State, c.AgentDir)
+	if err != nil {
+		return err
+	}
+	publish, err := p.AddLocalAgent(paths, name)
+	if err != nil {
+		return err
+	}
+	head, err := p.StoredHead(ctx, paths)
+	if err != nil {
+		return err
+	}
+	return agentdir.Setup{Admin: p.Admin}.AddLocal(ctx, paths, s.Account(), head, publish)
 }
 
 // agentApproveHandler is `tlmaccess agent approve NAME`. [publish.Publisher.ApproveAgent] decides everything, and its

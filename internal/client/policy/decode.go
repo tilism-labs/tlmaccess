@@ -28,7 +28,11 @@ type File struct {
 	Delegations      policydoc.Entries[policydoc.Delegation]
 	BreakGlass       policydoc.List[string]
 	RoutineSyncHours uint64
-	lines            map[string]int
+	// AgentCAKeys is the ca_key of each agent that has one, by the agent's name: the key that the agent keeps to sign its own
+	// logins on an account with no service. It is policy.yaml's alone, and the document carries it only as the delegation that
+	// the compile derives from the agent ([agentDelegations]).
+	AgentCAKeys policydoc.Entries[string]
+	lines       map[string]int
 }
 
 var absences = map[string]string{
@@ -161,7 +165,7 @@ func decodeFile(r *reader, root *yaml.Node) File {
 	var f File
 	value{r: r, n: root, field: "the top level of the file"}.object(schema{kind: "file", required: []string{"hosts"}, fields: map[string]func(value){
 		"hosts":              func(v value) { f.Hosts = entriesOf(v, true, "host", readHost) },
-		"agents":             func(v value) { f.Agents = entriesOf(v, false, "agent", readAgent) },
+		"agents":             func(v value) { f.Agents, f.AgentCAKeys = splitAgents(entriesOf(v, false, "agent", readAgent)) },
 		"roles":              func(v value) { f.Roles = entriesOf(v, false, "role", readRole) },
 		"grants":             func(v value) { f.Grants = listOf(v, readGrant) },
 		"delegations":        func(v value) { f.Delegations = entriesOf(v, false, "delegation", readDelegation) },
@@ -190,12 +194,34 @@ func readHost(v value) (host policydoc.Host) {
 	return host
 }
 
-func readAgent(v value) (agent policydoc.Agent) {
+// fileAgent is an agent as policy.yaml writes it: the document's agent and the ca_key that only the file holds.
+type fileAgent struct {
+	agent policydoc.Agent
+	caKey string
+}
+
+func readAgent(v value) (a fileAgent) {
 	v.object(schema{kind: "agent", required: []string{"key"}, fields: map[string]func(value){
-		"key":  func(v value) { agent.Key = v.str() },
-		"from": func(v value) { agent.From = v.str() },
+		"key":    func(v value) { a.agent.Key = v.str() },
+		"from":   func(v value) { a.agent.From = v.str() },
+		"ca_key": func(v value) { a.caKey = v.str() },
 	}}, false)
-	return agent
+	return a
+}
+
+func splitAgents(read policydoc.Entries[fileAgent]) (policydoc.Entries[policydoc.Agent], policydoc.Entries[string]) {
+	var agents []policydoc.Entry[policydoc.Agent]
+	var caKeys []policydoc.Entry[string]
+	for a := range read.All() {
+		agents = append(agents, policydoc.Entry[policydoc.Agent]{Name: a.Name, Value: a.Value.agent})
+		if a.Value.caKey != "" {
+			caKeys = append(caKeys, policydoc.Entry[string]{Name: a.Name, Value: a.Value.caKey})
+		}
+	}
+	// The names come from 1 set of entries, so neither list can repeat one.
+	outAgents, _ := policydoc.NewEntries(agents...)
+	outKeys, _ := policydoc.NewEntries(caKeys...)
+	return outAgents, outKeys
 }
 
 func readRole(v value) (role policydoc.Role) {

@@ -257,6 +257,11 @@ func TestFileOfGivesBackEachFieldThatTheFileSetsOnADoc(t *testing.T) {
 	for i := range reflect.TypeFor[File]().NumField() {
 		field := reflect.TypeFor[File]().Field(i)
 		want, got := reflect.ValueOf(f).Field(i), reflect.ValueOf(back).Field(i)
+		// The example is a managed account's, and only an account with no service has agent CA keys, which
+		// TestAnAgentsCAKeyComesBackFromItsDelegation covers.
+		if field.Name == "AgentCAKeys" {
+			continue
+		}
 		if field.IsExported() && (want.IsZero() || !reflect.DeepEqual(want.Interface(), got.Interface())) {
 			t.Errorf("fileOf gives back %v for %s, want the example's %v", got, field.Name, want)
 		}

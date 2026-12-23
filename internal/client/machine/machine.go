@@ -47,6 +47,9 @@ type SetupInput struct {
 	// backup key that --key named. Confirmed then names the account to recover, and no token is given.
 	Recover    bool
 	RecoverKey string
+	// RecoverFrom is the backup that `init --recover --from` named, for an account with no service: it names the account in
+	// place of Confirmed, which is then empty, and holds the store that a service would.
+	RecoverFrom string
 	// RecoverApp is set, with Recover, for the app's form of `init --recover` ([Machine.RecoverApp]), and nil for every other
 	// run. The parser has held its flags to the flags' own rules, which need no file.
 	RecoverApp *RecoverAppFlags
@@ -57,6 +60,8 @@ type SetupInput struct {
 	// DropAccount is `init owner --drop-account`, which the owner setup runs in place of its key step, with the key flags in
 	// Owner and JSON beside it, and nothing else.
 	DropAccount bool
+	// Local is `init owner --local`: an account that runs with no service, which this device answers for itself.
+	Local bool
 	// SignUp is `init owner --service URL --pin PIN --console ORIGIN`, which signs up in the browser in place of waiting for
 	// an account token, and nil for every other run.
 	SignUp *SignUpFlags
@@ -352,7 +357,7 @@ func (m Machine) add(ctx context.Context, args []string, modes []Mode, fl initFl
 			return ErrOwnerDone
 		}
 		for _, mode := range asked {
-			input := SetupInput{Lock: l, Paths: p, Args: args, Owner: fl.key, Confirmed: fl.confirm, JSON: fl.json, Recover: fl.recover, RecoverKey: fl.recoverKey, RecoverApp: fl.app, DeviceJoin: fl.device, DropAccount: fl.dropAccount, SignUp: fl.signUp, Net: m.SignUpNet, SigninJoin: fl.signin}
+			input := SetupInput{Lock: l, Paths: p, Args: args, Owner: fl.key, Confirmed: fl.confirm, JSON: fl.json, Recover: fl.recover, RecoverKey: fl.recoverKey, RecoverFrom: fl.recoverFrom, RecoverApp: fl.app, DeviceJoin: fl.device, DropAccount: fl.dropAccount, Local: fl.local, SignUp: fl.signUp, Net: m.SignUpNet, SigninJoin: fl.signin}
 			if mode == forToken {
 				input.Token, input.TokenStdin, input.TokenPrompt = m.tokenReader(fl.tok, mode), fl.tok.stdin(), fl.tok.prompt
 			}

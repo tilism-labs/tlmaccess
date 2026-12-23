@@ -38,7 +38,7 @@ func (p Publisher) RemoveRetired(ctx context.Context, dir string) error {
 		p.afterRetiredCheckOverride(dir)
 	}
 	return p.Admin.LockedRetired(dir, func(paths localstate.Paths, s *keys.State, held *localstate.RetiredLock) error {
-		acct, err := keys.AccountOf(s.Tenant, s.CoordinatorURL, s.CoordinatorPin)
+		acct, err := keys.StoredAccount(s.Tenant, s.CoordinatorURL, s.CoordinatorPin)
 		if err != nil {
 			return err
 		}

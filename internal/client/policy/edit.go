@@ -223,15 +223,23 @@ func hasAgent(top *yaml.Node, name string) bool {
 	return agents != nil && section(agents, name) != nil
 }
 
-// AddAgent is data, a policy.yaml, with the entry `name: {key: keyLine}` at the end of `agents`, and nothing else changed. It
-// returns [ErrAgentName] for a name that no agent may have and [ErrAgentExists] for a file that has the agent already. It
-// returns an error unless what it wrote holds exactly 1 agent more, with that key.
-func AddAgent(data []byte, name, keyLine string) ([]byte, error) {
+// AddAgent is data, a policy.yaml, with the entry `name: {key: keyLine}` at the end of `agents`, and `ca_key: caKey` in it
+// when caKey is not "", and nothing else changed. It returns [ErrAgentName] for a name that no agent may have and
+// [ErrAgentExists] for a file that has the agent already. It returns an error unless what it wrote holds exactly 1 agent
+// more, with those keys.
+func AddAgent(data []byte, name, keyLine, caKey string) ([]byte, error) {
 	if err := CheckAgentName(name); err != nil {
 		return nil, err
 	}
 	if _, err := names.KeyLine(keyLine); err != nil {
 		return nil, fmt.Errorf("the key of the agent %s: %w", canon.Quote([]byte(name)), err)
+	}
+	entry := flowMapping("key", keyLine)
+	if caKey != "" {
+		if _, err := names.KeyLine(caKey); err != nil {
+			return nil, fmt.Errorf("the ca_key of the agent %s: %w", canon.Quote([]byte(name)), err)
+		}
+		entry = flowMapping("key", keyLine, "ca_key", caKey)
 	}
 	doc, found := parse(data)
 	if found != nil {
@@ -250,18 +258,18 @@ func AddAgent(data []byte, name, keyLine string) ([]byte, error) {
 		agents = &yaml.Node{Kind: yaml.MappingNode}
 		top.Content = append(top.Content, text("agents"), agents)
 	}
-	agents.Content = append(agents.Content, text(name), flowMapping("key", keyLine))
+	agents.Content = append(agents.Content, text(name), entry)
 	out, err := encode(&doc)
 	if err != nil {
 		return nil, err
 	}
-	if err := agentReadsBack(out, before.Agents.Len()+1, name, keyLine); err != nil {
+	if err := agentReadsBack(out, before.Agents.Len()+1, name, keyLine, caKey); err != nil {
 		return nil, err
 	}
 	return out, nil
 }
 
-func agentReadsBack(out []byte, want int, name, keyLine string) error {
+func agentReadsBack(out []byte, want int, name, keyLine, caKey string) error {
 	after, found := Decode(out)
 	if len(found) > 0 {
 		return fmt.Errorf("the agent %s was written so that policy.yaml does not read: %s", canon.Quote([]byte(name)), found[0].Message)
@@ -278,7 +286,8 @@ func agentReadsBack(out []byte, want int, name, keyLine string) error {
 	if err != nil {
 		return err
 	}
-	if !bytes.Equal(gotBytes, wantBytes) {
+	gotCA, _ := after.AgentCAKeys.Get(name)
+	if !bytes.Equal(gotBytes, wantBytes) || gotCA != caKey {
 		return fmt.Errorf("the agent %s reads back as another agent than the one that was meant", canon.Quote([]byte(name)))
 	}
 	return nil

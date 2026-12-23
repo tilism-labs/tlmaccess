@@ -91,7 +91,7 @@ func TestAddingAnAgentGivesTheRoutineCAToTheHostedCAOnlyWhereItCanHoldItAndSaysO
 			w.admin.In = strings.NewReader("y\n")
 			p := w.publisher()
 			p.RelayPins = table
-			err := p.publishAgent(t.Context(), w.paths, "bot", keyLineOf(t))
+			err := p.publishAgent(t.Context(), w.paths, "bot", keyLineOf(t), "", "the code matched")
 			if !errors.Is(err, tc.wantErr) {
 				t.Fatalf("publishAgent = %v, want %v\n%s", err, tc.wantErr, w.out)
 			}

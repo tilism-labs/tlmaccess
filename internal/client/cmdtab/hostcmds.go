@@ -29,7 +29,19 @@ func hostAddHandler(ctx context.Context, c *Call) error {
 			return err
 		}
 	}
-	return hostAddExit(publish.Publisher{Admin: c.adminFor(), Life: publish.DefaultLife}.AddHost(ctx, add))
+	p := publish.Publisher{Admin: c.adminFor(), Life: publish.DefaultLife}
+	if c.local() {
+		exe, err := os.Executable()
+		if err != nil {
+			return err
+		}
+		pusher, err := c.pusher(exe)
+		if err != nil {
+			return err
+		}
+		p.PushOver = pusher.Over
+	}
+	return hostAddExit(p.AddHost(ctx, add))
 }
 
 // hostSetupRootHandler is `tlmaccess host setup-root NAME` over [publish.Publisher.SetupRoot]. A name that is no host name is

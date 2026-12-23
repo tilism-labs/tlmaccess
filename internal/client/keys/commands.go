@@ -96,7 +96,7 @@ func (s State) checkedAccount() (accountRow, error) {
 	if s.Tenant == "" {
 		return accountRow{}, ErrNoAccount
 	}
-	acct, err := AccountOf(s.Tenant, s.CoordinatorURL, s.CoordinatorPin)
+	acct, err := StoredAccount(s.Tenant, s.CoordinatorURL, s.CoordinatorPin)
 	switch {
 	case errors.Is(err, errNotAnAccount):
 		return accountRow{}, fmt.Errorf("the tenant %s that this device records is not an account's: %w", canon.Quote([]byte(s.Tenant)), err)

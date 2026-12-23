@@ -245,7 +245,7 @@ func TestAddAgentRefusesANameItMustNotTake(t *testing.T) {
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
-			got, err := AddAgent([]byte(tc.file), tc.agent, tc.key)
+			got, err := AddAgent([]byte(tc.file), tc.agent, tc.key, "")
 			if err == nil || got != nil || (tc.wantErr != nil && !errors.Is(err, tc.wantErr)) || !strings.Contains(err.Error(), tc.wantText) {
 				t.Errorf("AddAgent = %q, %v, want no bytes and an error that says %q and wraps %v", got, err, tc.wantText, tc.wantErr)
 			}
@@ -272,7 +272,7 @@ func TestAddAgentWritesOnlyWhatReadsBack(t *testing.T) {
 			if len(found) != 0 {
 				t.Fatalf("the row's own file does not read: %v", found)
 			}
-			got, err := AddAgent([]byte(tc.file), "bot", botKey)
+			got, err := AddAgent([]byte(tc.file), "bot", botKey, "")
 			if err != nil {
 				t.Fatalf("AddAgent: %v", err)
 			}
@@ -304,7 +304,7 @@ func TestAddAgentWritesOnlyWhatReadsBack(t *testing.T) {
 		"a file that is no policy": hosts + "agents: [bot]\n",
 	} {
 		t.Run("a result with "+name+" is refused", func(t *testing.T) {
-			if err := agentReadsBack([]byte(out), 1, "bot", botKey); err == nil {
+			if err := agentReadsBack([]byte(out), 1, "bot", botKey, ""); err == nil {
 				t.Errorf("agentReadsBack accepted\n%s", out)
 			}
 		})

@@ -515,7 +515,7 @@ func methodKindName(kind string) string {
 // terminalDropMethods drops sign-in methods after the recovery's publish put this device's read key in the head, whose tokens
 // read the methods and carry the removals. The recovery key is asked for once for each removal.
 func (p Publisher) terminalDropMethods(ctx context.Context, paths localstate.Paths, s *keys.State, recoveryKey keys.Key) error {
-	acct, err := keys.AccountOf(s.Tenant, s.CoordinatorURL, s.CoordinatorPin)
+	acct, err := keys.StoredAccount(s.Tenant, s.CoordinatorURL, s.CoordinatorPin)
 	if err != nil {
 		return err
 	}

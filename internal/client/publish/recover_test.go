@@ -20,6 +20,7 @@ import (
 	"github.com/tilism-labs/tlmaccess/internal/client/join"
 	"github.com/tilism-labs/tlmaccess/internal/client/keys"
 	"github.com/tilism-labs/tlmaccess/internal/client/localstate"
+	"github.com/tilism-labs/tlmaccess/internal/client/localstore"
 	"github.com/tilism-labs/tlmaccess/internal/client/machine"
 	"github.com/tilism-labs/tlmaccess/internal/client/policy"
 	"github.com/tilism-labs/tlmaccess/internal/client/secretstore/secretstoretest"
@@ -116,7 +117,7 @@ func (r *recoveryWorld) recoverAll(t *testing.T) error {
 func (r *recoveryWorld) artifacts(t *testing.T) []string {
 	t.Helper()
 	var got []string
-	for _, name := range []string{localstate.FollowerFile, "keys", keys.SealedReadKeyFile, policyFile, localstate.StateFile} {
+	for _, name := range []string{localstate.FollowerFile, "keys", keys.SealedReadKeyFile, policyFile, localstate.StateFile, localstore.Dir, hosts.File} {
 		switch _, err := os.Stat(filepath.Join(r.paths.Owner, name)); {
 		case err == nil:
 			got = append(got, name)
@@ -226,6 +227,30 @@ func (r *recoveryWorld) savedState(t *testing.T, edit func(*keys.State)) {
 	}
 }
 
+func TestALocalBackupIsNotRestoredOverTheSameTenantAtAServiceAndWritesNoStore(t *testing.T) {
+	t.Parallel()
+	r := newRecovery(t)
+	r.savedState(t, func(s *keys.State) {
+		s.NewAccount, s.Published, s.Head = false, true, &keys.Head{Version: 1, Hash: "sha256:00", Threshold: 1}
+	})
+	raw, _, err := localstore.Export(t.Context(), t.TempDir(), r.account.Tenant, time.Now())
+	if err != nil {
+		t.Fatal(err)
+	}
+	from := filepath.Join(t.TempDir(), "backup.json")
+	if err := os.WriteFile(from, raw, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	r.answer()
+	err = r.recoverWith(t, func(in *machine.SetupInput) { in.RecoverFrom = from })
+	if err == nil || !strings.Contains(err.Error(), "already belongs to an account") {
+		t.Fatalf("a local backup over a managed state = %v, want the refusal of another account", err)
+	}
+	if slices.Contains(r.artifacts(t), localstore.Dir) {
+		t.Error("the refused recovery wrote the backup's store into the managed owner state")
+	}
+}
+
 func TestRecoverRefusesWhatTheBackupKeyCannotCarryToAHead(t *testing.T) {
 	t.Parallel()
 	tests := []struct {
@@ -239,7 +264,10 @@ func TestRecoverRefusesWhatTheBackupKeyCannotCarryToAHead(t *testing.T) {
 		says    string
 		left    []string
 		mode    machine.State
+		backup  string
 	}{
+		// A backup is read before the key is checked, so a crafted one must leave nothing behind to block the right one.
+		{name: "a backup that the recovery key never signed", backup: `{"v":1,"tenant":"TENANT","store":{},"hosts":{}}`, is: localstore.ErrBackup, says: "recovery key"},
 		{name: "the person does not confirm the account", in: "n\n", is: errRecoverNotConfirmed},
 		{name: "a device with no terminal", offline: true, is: errRecoverNoTerminal},
 		{name: "a device that belongs to another account", prepare: func(t *testing.T, r *recoveryWorld) {
@@ -288,7 +316,15 @@ func TestRecoverRefusesWhatTheBackupKeyCannotCarryToAHead(t *testing.T) {
 				r.admin.In = strings.NewReader(tc.in)
 			}
 			r.admin.Terminal = !tc.offline
-			err := r.recoverWith(t, tc.input)
+			input := tc.input
+			if tc.backup != "" {
+				path := filepath.Join(t.TempDir(), "backup.json")
+				if err := os.WriteFile(path, []byte(strings.ReplaceAll(tc.backup, "TENANT", r.account.Tenant)), 0o600); err != nil {
+					t.Fatal(err)
+				}
+				input = func(in *machine.SetupInput) { in.RecoverFrom, in.Confirmed = path, machine.ConfirmedAccount{} }
+			}
+			err := r.recoverWith(t, input)
 			if err == nil || (tc.is != nil && !errors.Is(err, tc.is)) || !strings.Contains(err.Error(), tc.says) {
 				t.Errorf("Recover = %v, want an error that is %v and says %q", err, tc.is, tc.says)
 			}

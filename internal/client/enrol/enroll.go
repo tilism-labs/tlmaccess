@@ -5,6 +5,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"os/exec"
 	"time"
 
 	"golang.org/x/crypto/ssh"
@@ -101,6 +102,15 @@ func parsedKeys(lines []string) []ssh.PublicKey {
 // reach is the origin that the host's sync process dials, or "" for this device's own. The pin and root stay the ones that
 // [CoordinatorRoot] checked against head, so the host still judges the coordinator by its key pin.
 func NewAnchor(head policydoc.Doc, service *svc.Service, server string, version uint64, reach string) (hostanchor.Anchor, error) {
+	threshold := int(head.AdminThreshold) //nolint:gosec // G115: a followed head's threshold is at most 15, and Encode refuses a negative one
+	admin, breakGlass, recovery := AnchorKeys(head)
+	a := hostanchor.Anchor{Tenant: head.Tenant, Server: server, AdminKeys: admin, Threshold: threshold, BreakGlass: breakGlass,
+		RecoveryKeys: recovery, Version: version}
+	if service.Local() {
+		a.NoCoordinator = true
+		_, err := hostanchor.Encode(a)
+		return a, err
+	}
 	root, err := CoordinatorRoot(head, service)
 	if err != nil {
 		return hostanchor.Anchor{}, err
@@ -111,15 +121,17 @@ func NewAnchor(head policydoc.Doc, service *svc.Service, server string, version 
 			return hostanchor.Anchor{}, fmt.Errorf("enrol: the URL that the host reaches the coordinator at: %w", err)
 		}
 	}
-	threshold := int(head.AdminThreshold) //nolint:gosec // G115: a followed head's threshold is at most 15, and Encode refuses a negative one
-	admin, breakGlass, recovery := AnchorKeys(head)
-	a := hostanchor.Anchor{Tenant: head.Tenant, Server: server, AdminKeys: admin, Threshold: threshold, BreakGlass: breakGlass,
-		RecoveryKeys: recovery, Version: version, Coordinator: coordinator, CoordinatorCA: root}
+	a.Coordinator, a.CoordinatorCA = coordinator, root
 	if _, err := hostanchor.Encode(a); err != nil {
 		return hostanchor.Anchor{}, err
 	}
 	return a, nil
 }
+
+// ErrNoCoordinatorRefused follows a host's refusal of an anchor with no coordinator. A server release from before accounts
+// with no service refuses every such anchor, since it reads one as an anchor with its coordinator missing, so that release
+// is the likely cause and the fix is this tlmaccess's own.
+var ErrNoCoordinatorRefused = errors.New("a server release from before accounts with no service refuses every enrolment of one. Install the server release that matches this tlmaccess, with tlmaccess host add --release DIR, and add the server again")
 
 // Enroll sends a to `tlmaccess-apply enroll --again` over s and returns the host's answer, whose report key may be used only
 // because host_pub must be the key that s is pinned to: any other answer is [ErrHostPubNotPin]. s must come from [OpenSession];
@@ -133,6 +145,10 @@ func Enroll(ctx context.Context, s *Session, a hostanchor.Anchor) (hostanchor.En
 		return hostanchor.Enrolled{}, err
 	}
 	out, err := s.Run(ctx, enrollCommand, bytes.NewReader(raw), ownerssh.Limits{Deadline: enrollDeadline, MaxStdout: maxAnswer, MaxStderr: maxStderr})
+	var exit *exec.ExitError
+	if err != nil && a.NoCoordinator && errors.As(err, &exit) {
+		return hostanchor.Enrolled{}, fmt.Errorf("enrol: enroll did not answer: %w. %w", err, ErrNoCoordinatorRefused)
+	}
 	if err != nil {
 		return hostanchor.Enrolled{}, fmt.Errorf("enrol: enroll did not answer: %w", err)
 	}

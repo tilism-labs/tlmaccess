@@ -98,7 +98,12 @@ func AccountOf(tenant, url, pin string) (Account, error) {
 
 // Service is the coordination service that a is on. It is the 1 place in the client that makes a [svc.Service] from an
 // account, so that every dial of a CA pin takes its root from the handshake in the same way.
-func (a Account) Service() (*svc.Service, error) { return svc.FromToken(a.URL, a.Pin) }
+func (a Account) Service() (*svc.Service, error) {
+	if a == LocalAccount(a.Tenant) {
+		return svc.LocalService(), nil
+	}
+	return svc.FromToken(a.URL, a.Pin)
+}
 
 // Service is the coordination service that this device's account is on, and [ErrNoAccount] when it has none.
 func (s State) Service() (*svc.Service, error) {

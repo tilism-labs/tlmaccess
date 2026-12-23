@@ -3,6 +3,7 @@ package push
 import (
 	"fmt"
 	"io"
+	"slices"
 	"strconv"
 	"strings"
 
@@ -35,6 +36,10 @@ type hostReport struct {
 	unreadLines     uint64
 	dangers         uint64
 	refused         []string
+	// newest is the hash of the newest document held for the server, and answered the hash that its last answer says it runs.
+	newest, answered string
+	// held is the hash of every grants document that this device holds for the server, its floor's included.
+	held []string
 
 	// confirmation is set only for a server that was sent something and did not fail ([hostReport.sentSomething]). Its zero
 	// value is a server that is not confirmed.
@@ -58,11 +63,30 @@ func (r *hostReport) heard(push onePush, a pushanswer.Answer) {
 	r.unreadLines += a.Unread
 	r.dangers += a.Dangers
 	r.refused = append(r.refused, a.Refused...)
+	r.answered = a.Applied
 }
 
 func sum(a, b pushanswer.Tally) pushanswer.Tally {
 	return pushanswer.Tally{Accepted: a.Accepted + b.Accepted, Deferred: a.Deferred + b.Deferred, Failed: a.Failed + b.Failed,
 		Refused: a.Refused + b.Refused, Replay: a.Replay + b.Replay, Stale: a.Stale + b.Stale}
+}
+
+// tookGrants is whether the server runs the newest grants that this device holds for it, so that it trusts the device key that
+// those grants name. Its signed report says so, or, for a server whose report can't be checked yet, as after a recovery, the
+// answer that came over the session pinned to its host key, as [afterApplied] trusts it. Only that server could lie in it,
+// and it would only hide that it trusts a key that it could take anyway. The tallies can't say this, because a chain resends
+// older documents that a current server answers as stale, and a server that refused the newest one answers the same way.
+func (r hostReport) tookGrants() bool {
+	return r.loadErr == nil && len(r.unsent) == 0 && r.newest != "" &&
+		(r.confirmation.applied || r.failure == nil && r.answered == r.newest)
+}
+
+// ahead is whether the server answered that it runs a grants document that this device doesn't hold, and counted 1 that it
+// was sent as stale or refused: it runs a newer chain, as a server ahead of a restored backup does. A server that was sent
+// nothing, failed, or answered only failed or deferred is not ahead, since another push may land there.
+func (r hostReport) ahead() bool {
+	return r.failure == nil && r.loadErr == nil && r.pushes > 0 && r.answered != "" && !slices.Contains(r.held, r.answered) &&
+		r.grants.Stale+r.grants.Refused > 0
 }
 
 // needsLook is whether the owner has more to do for this server than read the line. Only a server that holds nothing, or that

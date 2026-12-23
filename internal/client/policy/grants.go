@@ -266,7 +266,7 @@ func (c *grantsCompiler) pieces(server string, h policydoc.Host, reach map[strin
 		}
 	}
 	for d := range c.doc.Delegations.All() {
-		if c.doc.CoversHost(d.Value.Scope.Hosts, server) {
+		if _, own := c.ownDelegation(d.Name); !own && c.doc.CoversHost(d.Value.Scope.Hosts, server) {
 			ps = append(ps, c.delegationPiece(d, server, h))
 		}
 	}
@@ -456,15 +456,32 @@ func (c *grantsCompiler) grantPiece(path string, g policydoc.Grant, server strin
 		c.reached[k] = append(c.reached[k], server)
 	}
 	line := bundle.Line{CA: routineCA, Principal: role.Account + "@" + server, Command: g.Command, From: agent.From}
+	own, signsOwn := c.ownDelegation(g.Who)
+	if signsOwn {
+		line.CA = g.Who
+	}
 	return piece{path: path, add: func(b *builder) {
 		addAgent(b)
 		b.roles[g.As] = role
-		if plainShell(g, agent) {
+		switch {
+		case signsOwn:
+			b.delegations[g.Who] = own
+			b.line(role.Account, line)
+		case plainShell(g, agent):
 			b.account(role.Account).routine[line.Principal] = true
-		} else {
+		default:
 			b.line(role.Account, line)
 		}
 	}}, true
+}
+
+// ownDelegation is the delegation of the agent called name when it signs its own logins with a ca_key ([agentDelegations]),
+// whose lines are its grants' and never its scope's.
+func (c *grantsCompiler) ownDelegation(name string) (policydoc.Delegation, bool) {
+	if _, ok := c.f.AgentCAKeys.Get(name); !ok {
+		return policydoc.Delegation{}, false
+	}
+	return c.doc.Delegations.Get(name)
 }
 
 // plainShell is whether the routine grant g of agent opens a plain shell: no command bounds it and no source address bounds the

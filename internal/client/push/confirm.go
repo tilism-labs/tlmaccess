@@ -140,5 +140,8 @@ func (p Pusher) readReport(ctx context.Context, session *enrol.Session, in prepa
 	if err == nil {
 		err = enrol.Fresh(report, p.Admin.Now())
 	}
+	if err == nil && p.Keep != nil {
+		p.Keep(ctx, t.name, sealed.Payload, sealed.Sig)
+	}
 	return report, notes, err
 }

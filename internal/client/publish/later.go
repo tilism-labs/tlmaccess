@@ -44,6 +44,21 @@ const republishAdvice = "Run tlmaccess publish --republish to sign it again with
 
 func expiryOf(doc policydoc.Doc) string { return time.Unix(doc.Expires, 0).UTC().Format(time.RFC3339) }
 
+// expiryWarning is how long before the policy's expiry status says it is near. Nothing publishes for the owner, and at the expiry
+// the servers stop every routine login and this device stops signing agents' and the owner's own logins at once.
+const expiryWarning = 30 * 24 * time.Hour
+
+// expiringNote is what status says of a policy that expires within [expiryWarning] of now, and nothing for one that expires
+// later or has expired, which status says otherwise.
+func expiringNote(doc policydoc.Doc, now time.Time) string {
+	left := time.Unix(doc.Expires, 0).Sub(now)
+	if left <= 0 || left > expiryWarning {
+		return ""
+	}
+	return fmt.Sprintf("The policy expires at %s, in %d days, and then agents' logins and your own tlmaccess login stop. %s",
+		expiryOf(doc), int(left.Hours()/24), republishAdvice)
+}
+
 // laterPlan plans the policy after the first over the head that this device last recorded, signed in the 1 approval of
 // `sign-publish`. It reports adopted when the head was the saved pair's own policy and there is nothing to sign, and at most 1
 // of e, m and d is set.
@@ -600,7 +615,7 @@ func (p Publisher) holdOver(paths localstate.Paths, head policydoc.Doc, r overCo
 	// A server with no head to follow was compiled as a first document, which no chain takes.
 	r.out.Grants = slices.DeleteFunc(r.out.Grants, func(g policy.HostGrants) bool { _, unfollowable := r.stuck[g.Server]; return unfollowable })
 	doc := r.out.Doc
-	if n := doc.Hosts.Len(); n > 0 && (doc.NarrowingKey == "" || doc.SyncKeys.Len() == 0) {
+	if n := doc.Hosts.Len(); n > 0 && (doc.NarrowingKey == "" || doc.SyncKeys.Len() == 0) && !p.noService() {
 		return overCompiled{}, fmt.Errorf("nothing was signed, because the file names %d servers, and the coordination service gave no narrowing or sync key for them", n)
 	}
 	if err := p.checkHostDelegations(paths, head, doc); err != nil {

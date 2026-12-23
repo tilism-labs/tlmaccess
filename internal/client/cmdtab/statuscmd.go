@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"strconv"
+	"strings"
 	"time"
 
 	"github.com/tilism-labs/tlmaccess/internal/client/coordinator"
@@ -13,6 +14,7 @@ import (
 	"github.com/tilism-labs/tlmaccess/internal/client/localstate"
 	"github.com/tilism-labs/tlmaccess/internal/client/machine"
 	"github.com/tilism-labs/tlmaccess/internal/client/publish"
+	"github.com/tilism-labs/tlmaccess/internal/client/push"
 )
 
 const agentSectionNotBuilt = "The agent section of status is not built yet."
@@ -141,11 +143,27 @@ func (c *Call) printOwner(s publish.Status) {
 			say(c.Stdout, "%s\n", enrol.InfoLine(l.Name, info))
 		}
 	}
+	// With no service a server gets the policy only from a push, so status names each one that doesn't run it, with the push.
+	if behind := notCurrent(s.Servers); c.local() && len(behind) > 0 {
+		say(c.Stdout, "%s Run tlmaccess host push %s to send it.\n", push.BehindLine(behind), strings.Join(behind, " "))
+	}
 	if line := routineCALine(s.RoutineCA); line != "" {
 		say(c.Stdout, "%s\n", line)
 	}
 	c.printSignIns(s)
 	c.printSignInMethods(s)
+}
+
+// notCurrent is the servers whose report doesn't show the expected document applied. A server that needs a look for its own
+// findings runs it, since every state that says otherwise comes first ([publish.State]).
+func notCurrent(lines []publish.ServerLine) []string {
+	var out []string
+	for _, l := range lines {
+		if l.State != publish.StateCurrent && l.State != publish.StateNeedsLook {
+			out = append(out, l.Name)
+		}
+	}
+	return out
 }
 
 // routineCALine says who signs the owner's agents' certificates, from the same [publish.RoutineCA] that `status --json` shows.

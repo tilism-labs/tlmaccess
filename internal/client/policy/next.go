@@ -40,7 +40,7 @@ func followingHead(s keys.State, head policydoc.Doc, headHash string, now time.T
 	return Sources{
 		Tenant: s.Tenant, Version: head.Version + 1, Previous: headHash, Expires: now.Add(life).Unix(),
 		RoutineCA: head.RoutineCA, RoutineCAOperator: head.RoutineCAOperator, CAHost: head.CAHost, Services: services,
-		Carried: carriedFrom(head), HeadGrants: head.Grants,
+		Carried: carriedFrom(head), HeadGrants: head.Grants, NoService: s.Local(),
 	}
 }
 

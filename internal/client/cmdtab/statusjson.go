@@ -282,7 +282,7 @@ func (c *Call) stoppedStatus(paths localstate.Paths, stop string, end error) err
 	if err != nil {
 		return err
 	}
-	acct, err := keys.AccountOf(s.Tenant, s.CoordinatorURL, s.CoordinatorPin)
+	acct, err := keys.StoredAccount(s.Tenant, s.CoordinatorURL, s.CoordinatorPin)
 	if err != nil {
 		return err
 	}

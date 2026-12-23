@@ -33,7 +33,7 @@ func (d *modeRemoveDoc) stopAt(word string) { d.Stop = &word }
 
 // modeRemoveHandler refuses a flag that its form can't take as exit 2 before anything is read. Both forms drop the mode
 // through [machine.Machine.RemoveIf], so the terminal and the app have 1 remover.
-func modeRemoveHandler(_ context.Context, c *Call) error {
+func modeRemoveHandler(ctx context.Context, c *Call) error {
 	mode, err := c.oneMode()
 	if err != nil {
 		return err
@@ -46,7 +46,12 @@ func modeRemoveHandler(_ context.Context, c *Call) error {
 	case c.Has("json"):
 		return c.removeOwnerJSON()
 	}
-	return c.machineFor().Remove(mode)
+	owner, local := c.localOwner()
+	err = c.machineFor().Remove(mode)
+	if err == nil && local && mode == machine.Owner {
+		c.sayInclude(owner)
+	}
+	return err
 }
 
 // removeOwnerJSON is the preview with no --confirm-tenant, and with one takes the owner mode off only when T is the tenant that

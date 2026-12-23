@@ -115,6 +115,39 @@ func TestEnrollTakesOnlyAnAnswerItKnows(t *testing.T) {
 	}
 }
 
+func TestARefusedEnrolmentWithNoCoordinatorNamesAnOldServerRelease(t *testing.T) {
+	head := headOf(signerOf(t, 1), signerOf(t, 2))
+	head.Tenant, head.AdminThreshold = tenant, 2
+	local := svc.LocalService()
+	for _, tc := range []struct {
+		name string
+		svc  *svc.Service
+		want bool
+	}{{"no coordinator", local, true}, {"a coordinator", nil, false}} {
+		t.Run(tc.name, func(t *testing.T) {
+			a := anchorOf(t)
+			if tc.svc != nil {
+				var err error
+				if a, err = NewAnchor(head, tc.svc, host, 5, ""); err != nil {
+					t.Fatal(err)
+				}
+			}
+			r := newRig(t, false)
+			pin := r.host.HostKey.PublicKey()
+			r.host.AnswerEnroll("", 1)
+			s, err := OpenSession(r.probeConfig(), testTarget, pin)
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer func() { _ = s.Close() }()
+			_, err = Enroll(t.Context(), s, a)
+			if err == nil || errors.Is(err, ErrNoCoordinatorRefused) != tc.want {
+				t.Fatalf("Enroll of an anchor with %s = %v, want the old-release advice %v", tc.name, err, tc.want)
+			}
+		})
+	}
+}
+
 func TestEnrollRefusesASessionThatHoldsNoPin(t *testing.T) {
 	owner := OwnerConfig{path: "/nonexistent/config", refused: map[string]string{"web1": ""}, users: map[string]string{"web1": "ops"}}
 	s, err := owner.Open(nil, "web1")
