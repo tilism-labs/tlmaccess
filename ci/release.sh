@@ -7,6 +7,7 @@
 # ci/release.sh pack OUT then checks the signatures and tars each target directory into github/. A tarball is not in
 # github/SHA256SUMS, because the directory in it carries its own signed list. ci/release.sh publish VERSION, in a clone of
 # the GitHub repo that holds the signed, annotated tag VERSION, pushes the tag and then publishes the draft release.
+# DRY_RUN=1 runs its checks and git push --dry-run, which pushes nothing.
 set -euo pipefail
 export LC_ALL=C
 die() { echo "release.sh: $*" >&2; exit 1; }
@@ -70,8 +71,11 @@ publish() {
 	[ "$(gh release view "$version" --json isDraft,targetCommitish --jq '"\(.isDraft) \(.targetCommitish)"')" = \
 		"true $(git rev-parse "$version^{commit}")" ] || die "no draft release $version that targets the tag's commit"
 	# Publishing a release whose tag GitHub lacks makes GitHub create an unsigned, lightweight one, so the signed tag goes
-	# first, and a failed push stops the script under set -o pipefail.
-	git push origin "refs/tags/$version"
+	# first, and a failed push stops the script under set -o pipefail. The push takes gh's credentials, not those of a
+	# credential helper that git's config names, so it goes as the account that gh checks can push here.
+	[ "$(gh api 'repos/{owner}/{repo}' --jq .permissions.push)" = true ] || die "gh's account cannot push to this repository"
+	git -c credential.helper= -c 'credential.helper=!gh auth git-credential' push ${DRY_RUN:+--dry-run} origin "refs/tags/$version"
+	[ -z "${DRY_RUN-}" ] || { echo "release.sh: DRY_RUN is set, so nothing was pushed or published" >&2; return; }
 	[ "$(git ls-remote origin "refs/tags/$version" | cut -f1)" = "$(git rev-parse "$version")" ] ||
 		die "origin's $version is not this tag"
 	gh release edit "$version" --draft=false
