@@ -307,16 +307,23 @@ func (h *host) last() (hostreport.AppliedReport, bool, error) {
 	return r, true, nil
 }
 
-// locked runs fn under the state lock, which it takes as soon as no run holds it, until ctx is done.
+// locked runs fn under the state lock, which it takes as soon as no run holds it, until ctx is done. When ctx ends while
+// a run holds the lock, the error is [state.ErrLocked] with ctx's cause, even when ctx ended just after a poll woke and
+// before the next try, which Lock refuses for ctx alone.
 func (h *host) locked(ctx context.Context, poll time.Duration, fn func() error) error {
+	var held error
 	for {
 		unlock, err := h.store.Lock(ctx)
 		if err == nil {
 			return errors.Join(fn(), unlock())
 		}
+		if held != nil && ctx.Err() != nil {
+			return fmt.Errorf("%w: %w", held, context.Cause(ctx))
+		}
 		if !errors.Is(err, state.ErrLocked) {
 			return err
 		}
+		held = err
 		select {
 		case <-ctx.Done():
 			return fmt.Errorf("%w: %w", err, context.Cause(ctx))
