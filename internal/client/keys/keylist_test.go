@@ -12,6 +12,7 @@ import (
 	"github.com/tilism-labs/tlmaccess/internal/signer"
 	"github.com/tilism-labs/tlmaccess/internal/signer/signertest"
 	"github.com/tilism-labs/tlmaccess/internal/testexe"
+	"github.com/tilism-labs/tlmaccess/pkg/svc"
 )
 
 const (
@@ -102,6 +103,13 @@ func TestKeyListTextHasTheAccountAndReadKeyAboveTheTable(t *testing.T) {
 			"account   " + exampleTenant,
 			"service   " + exampleService,
 			"pin       " + examplePin,
+			"read key  SHA256:9TVAGAV8pMvfSP6GRl7nL1CiE/CFzAQmr3r3aMP5N1Q",
+		}},
+		{"an account with no service", func(s *State) {
+			s.Tenant, s.CoordinatorURL, s.CoordinatorPin, s.ReadKey = exampleTenant, svc.LocalURL, svc.LocalPin, exampleReadKey
+		}, []string{
+			"account   " + exampleTenant,
+			"service   none, as this device runs the account",
 			"read key  SHA256:9TVAGAV8pMvfSP6GRl7nL1CiE/CFzAQmr3r3aMP5N1Q",
 		}},
 		{"no account and no read key", func(s *State) { s.ReadKey = "" }, []string{

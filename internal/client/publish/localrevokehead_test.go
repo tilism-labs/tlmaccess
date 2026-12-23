@@ -54,6 +54,20 @@ func TestALocalAgentRevokeSucceedsOnlyOnceTheHeadNoLongerNamesTheAgent(t *testin
 	}
 }
 
+// TestAddingALocalAgentOffersNoHostedCA adds a second agent on an account with no service, whose agents sign their own logins,
+// so the publish names no coordination service and binds no hosted CA.
+func TestAddingALocalAgentOffersNoHostedCA(t *testing.T) {
+	w, ctx := localAgentWorld(t)
+	_, caLine := ed25519Signer(t)
+	binds := w.co.binds.Load()
+	if err := w.publisher().publishAgent(ctx, w.paths, "bot2", keyLineOf(t), caLine, "the code matched"); err != nil {
+		t.Fatalf("publishAgent: %v\n%s", err, w.out)
+	}
+	if got := w.co.binds.Load() - binds; got != 0 || strings.Contains(w.out.String(), "coordination service") {
+		t.Errorf("%d calls of BindHostedCA and this output, want none and no coordination service:\n%s", got, w.out)
+	}
+}
+
 // localAgentWorld is a published account with no service whose 1 agent has a ca_key and a grant on botServer.
 func localAgentWorld(t *testing.T) (*revokeWorld, context.Context) {
 	t.Helper()
