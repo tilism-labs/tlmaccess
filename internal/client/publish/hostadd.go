@@ -228,6 +228,7 @@ type addition struct {
 	headDoc   policydoc.Doc
 	ca        *CAMove
 	rootLogin string
+	pushLogin string
 }
 
 func (ad *addition) readState() error {
@@ -577,6 +578,22 @@ func (ad *addition) withRootLogin(data []byte) ([]byte, error) {
 	return next, nil
 }
 
+// withPushLogin adds the owner's login as the user of the server's target, which every push to a server of an account on no
+// service logs in as, unless a grant already gives it. The owner logged in as that user to run host add, so it gives nothing
+// new, and without it the first policy shuts the user's own keys out and the server takes no later push.
+func (ad *addition) withPushLogin(data []byte) ([]byte, error) {
+	host, _, err := fileHost(data, ad.a.Name)
+	if err != nil {
+		return nil, err
+	}
+	user, _ := policydoc.TargetUser(host.Target)
+	next, added, err := addOwnerLogin(data, user, ad.a.Name)
+	if added {
+		ad.pushLogin = user
+	}
+	return next, err
+}
+
 // sayRootLogin is the 1 line about the owner's root login, which a run says only after its publish is out. The approval
 // signs no login certificate, so the owner's first login is the session that `tlmaccess login` signs, which host add on an
 // account with no service runs itself once it is done.
@@ -586,6 +603,9 @@ func (ad *addition) sayRootLogin() {
 		next = "This device signs you in once the server has it."
 	}
 	say(ad.p.Admin.Out, "%s once it takes this change. %s\n", rootLoginWords(ad.rootLogin, ad.a.Name), next)
+	if ad.pushLogin != "" {
+		say(ad.p.Admin.Out, "Your policy keeps your login to %s as %s, which this device's pushes to it use.\n", ad.a.Name, ad.pushLogin)
+	}
 }
 
 // ErrRootBlocked is an enrol answer whose host's sshd lets neither root nor [names.TilismRootAccount] log in with a key, so
@@ -664,6 +684,9 @@ func (ad *addition) editPolicy(old []byte) ([]byte, error) {
 	}
 	if err == nil {
 		next, err = ad.withRootLogin(next)
+	}
+	if err == nil && ad.p.PushOver != nil {
+		next, err = ad.withPushLogin(next)
 	}
 	if err != nil || ad.delegatePub == nil {
 		return next, err

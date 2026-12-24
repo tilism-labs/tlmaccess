@@ -362,8 +362,30 @@ func TestHostPushRunsNoSSHUnderTheOwnerLock(t *testing.T) {
 // A local push names every server that doesn't run the newest grants held for it, and gives the reset only to 1 that answered
 // that it runs a document this device doesn't hold and counted 1 that it was sent as stale or refused. A server that runs an
 // older held document, answered only deferred, or was sent nothing may still take another push.
+func TestALocalPushToAServerWithoutTheOwnerLoginThatPushesUseSaysToResetItAndRunsNoSSH(t *testing.T) {
+	w := newWorld(t, "web1", "web2")
+	w.grants = []policydoc.Grant{{Who: policydoc.OwnerWho, As: "ops", On: "web2"}}
+	w.keepGrants("web1", 1)
+	p := w.pusher()
+	p.Local = true
+	w.out.Reset()
+	err := p.Push(t.Context(), []string{"web1"})
+	out := w.out.String()
+	if !errors.Is(err, ErrNeedsLook) || !strings.Contains(out, "web1: not reached: your policy gives you no login there as ops") || !strings.Contains(out, resetSteps) {
+		t.Errorf("host push web1 = %v and printed %q, want %v and the reset", err, out, ErrNeedsLook)
+	}
+	server, ok := w.servers["web1"]
+	if !ok || server == nil {
+		t.Fatal("no server web1")
+	}
+	if n := server.connections(); n != 0 {
+		t.Errorf("web1 was connected to %d times, want 0", n)
+	}
+}
+
 func TestALocalPushNamesTheServersBehindAndResetsOnlyThoseAhead(t *testing.T) {
 	w := newWorld(t, "ahead", "current", "older", "deferred", "unread")
+	w.grants = []policydoc.Grant{{Who: policydoc.OwnerWho, As: "ops", On: "*"}}
 	hashOf := func(version uint64) string { return fmt.Sprintf("sha256:%064x", version) }
 	answer := func(code uint32, applied, grants string) []reply {
 		return []reply{answerOf(code, `{"applied":"`+applied+`","dangers":0,"grants":`+grants+`,"records":{},"refused":[],"unread":0,"v":1}`)}

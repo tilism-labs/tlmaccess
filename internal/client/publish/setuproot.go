@@ -107,13 +107,20 @@ func addRootLogin(data []byte, name string) (next []byte, account string, err er
 	if account, err = rootLogin(data, name); err != nil {
 		return nil, "", err
 	}
+	next, _, err = addOwnerLogin(data, account, name)
+	return next, account, err
+}
+
+// addOwnerLogin adds to data the owner grant `{who: owner, as: account, on: name}` unless a grant already gives the owner that
+// login, and says whether it added one.
+func addOwnerLogin(data []byte, account, name string) ([]byte, bool, error) {
 	f, err := decodeFile(data)
 	if err != nil {
-		return nil, "", err
+		return nil, false, err
 	}
 	if slices.Contains(policydoc.OwnerLogins(policydoc.Doc{Hosts: f.Hosts, Grants: f.Grants}), account+"@"+name) {
-		return data, account, nil
+		return data, false, nil
 	}
-	next, err = policy.AddOwnerGrant(data, account, name)
-	return next, account, err
+	next, err := policy.AddOwnerGrant(data, account, name)
+	return next, err == nil, err
 }
