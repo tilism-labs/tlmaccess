@@ -35,7 +35,6 @@ const (
 	localAccount   = "ci"
 	localAlias     = localAccount + "." + journeyHost
 	imageUbuntu    = "install-ubuntu"
-	localPolicy    = "hosts: {}\nroles:\n  " + localAccount + ": {account: " + localAccount + "}\ngrants:\n  - {who: owner, as: " + journeyAccount + ", on: \"*\"}\n"
 	unreachedRetry = "tlmaccess host push " + localHost2
 	behindWeb2     = localHost2 + " doesn't run your current policy"
 	// sysvinitLook is the exit of a push to web1: its sysvinit has no journal, so the host proves no sshd login, and the push's
@@ -108,7 +107,8 @@ func (j *localJourney) runLocal(ctx context.Context, want int, contains []string
 
 // initLocal is init owner --local. The test's $HOME is not the home that the password database gives, which is where ssh reads
 // ~/.ssh/config, so the offer leaves that file alone and prints the lines, which [localJourney.sshPlain] adds in a container
-// whose home is the test's.
+// whose home is the test's. policy.yaml stays as init wrote it, so host add and the first ssh run on a policy that nobody
+// edited.
 func (j *localJourney) initLocal(ctx context.Context) error {
 	res, err := j.runLocal(ctx, 0, []string{"add these 2 lines at the top of it yourself"}, []journey.Rule{
 		journey.Typed(promptKeyKind, "3"),
@@ -121,7 +121,7 @@ func (j *localJourney) initLocal(ctx context.Context) error {
 		return err
 	}
 	j.t.Logf("init owner --local:\n%s", j.redact(string(res.Output)))
-	return os.WriteFile(filepath.Join(journey.OwnerDir(j.home), "policy.yaml"), []byte(localPolicy), 0o600)
+	return nil
 }
 
 func (j *localJourney) inOwnerContainer(ctx context.Context, script string) (string, error) {
@@ -227,6 +227,9 @@ func (j *localJourney) pairAgent(ctx context.Context, d, agent ownerDevice, name
 func withLocalAgent(name, on string) func([]byte) ([]byte, error) {
 	return func(data []byte) ([]byte, error) {
 		return editYAML(data, func(top *yaml.Node) error {
+			if role := yamlEntry(yamlEntry(top, "roles", yaml.MappingNode), localAccount, yaml.MappingNode); len(role.Content) == 0 {
+				*role = *yamlFlow("account", localAccount)
+			}
 			grants := yamlEntry(top, "grants", yaml.SequenceNode)
 			grants.Content = append(grants.Content, yamlFlow("who", name, "as", localAccount, "on", on, "ttl", "1h"))
 			return nil

@@ -114,6 +114,25 @@ func agentShaped(d policydoc.Entry[policydoc.Delegation]) bool {
 // document of an account with a service names one ([FirstSources] and [NextSources]).
 func namesNoService(doc policydoc.Doc) bool { return doc.Services.CoordinatorURL == "" }
 
+// checkPushLogins refuses, on an account with no service, a document that gives the owner no login to a server as the user of
+// its target. Every push to that server logs in as that user ([enrol.OwnerConfig.Open]), so without it the server would take
+// no later change, the removal of an agent included. host remove is the way to give a server up.
+func checkPushLogins(doc policydoc.Doc, noService bool) error {
+	if !noService {
+		return nil
+	}
+	logins := policydoc.OwnerLogins(doc)
+	for h := range doc.Hosts.All() {
+		user, ok := policydoc.TargetUser(h.Value.Target)
+		if !ok || slices.Contains(logins, user+"@"+h.Name) {
+			continue
+		}
+		return fieldErr("grants", "this device pushes to %s as %s, and no owner grant gives you that login, so %[1]s would take no later change. Keep {who: owner, as: %[2]s, on: %[1]s}, or give the server up with tlmaccess host remove %[1]s",
+			h.Name, user)
+	}
+	return nil
+}
+
 // unscanned judges every host by the root groups of every OS family, because no host has been scanned yet.
 func unscanned(string) rootgroups.Family { return rootgroups.Unknown }
 
@@ -128,6 +147,9 @@ func Compile(f File, s Sources) (policydoc.Doc, []byte, error) {
 	s.setOn(&doc)
 	f.setOn(&doc)
 	if err := checkAgentGrants(doc, f, s.NoService); err != nil {
+		return policydoc.Doc{}, nil, err
+	}
+	if err := checkPushLogins(doc, s.NoService); err != nil {
 		return policydoc.Doc{}, nil, err
 	}
 	raw, err := policydoc.Encode(&doc)

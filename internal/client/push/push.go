@@ -155,6 +155,9 @@ func (p Pusher) prepare(ctx context.Context, paths localstate.Paths, floors map[
 	targets := make([]target, len(servers))
 	for i, name := range servers {
 		t := target{name: name, skipped: config.Refusal(name), kept: pins[name].KeyDoc, pin: pins[name].Pin, floor: floors[name]}
+		if t.skipped == "" && p.Local {
+			t.skipped = noPushLogin(head, name)
+		}
 		if t.skipped == "" {
 			t.chain, t.unsent, t.loadErr = held.Load(owner, head.Tenant, name)
 		}
@@ -247,11 +250,26 @@ func (p Pusher) sayBehind(again, behind, ahead []string) {
 		say(p.Admin.Out, "Once %s can be reached, run tlmaccess host push %s to send it again.\n", strings.Join(again, ", "), strings.Join(again, " "))
 	}
 	if len(ahead) > 0 {
-		say(p.Admin.Out, "%s runs a policy that this device doesn't hold and kept it, as a server ahead of your backup does, and no push replaces it. "+
-			"To reset it, run tlmaccess host remove NAME --force. Then on the server, as root, note the accounts under \"created\" in "+
-			"/var/lib/tlmaccess/state/accounts.json, run tlmaccess-apply rollback and the release's uninstall.sh, and delete /etc/tlmaccess, "+
-			"/var/lib/tlmaccess and each account you noted, with its home. Last, run tlmaccess host add NAME --target USER@HOST.\n", strings.Join(ahead, ", "))
+		say(p.Admin.Out, "%s runs a policy that this device doesn't hold and kept it, as a server ahead of your backup does, and no push replaces it. %s\n",
+			strings.Join(ahead, ", "), resetSteps)
 	}
+}
+
+// resetSteps is how the owner resets a server that no push can change, so that host add enrols it again: a server that has
+// applied a grants document refuses a new enrolment while its state stands, and uninstall.sh keeps that state.
+const resetSteps = "To reset it, run tlmaccess host remove NAME --force. Then on the server, as root, note the accounts under \"created\" in " +
+	"/var/lib/tlmaccess/state/accounts.json, run tlmaccess-apply rollback and the release's uninstall.sh, and delete /etc/tlmaccess, " +
+	"/var/lib/tlmaccess and each account you noted, with its home. Last, run tlmaccess host add NAME --target USER@HOST."
+
+// noPushLogin is why a server of an account on no service takes no push, or "": a head that gives the owner no login there as
+// the user that pushes log in as. The server applied a policy that shut that user's own keys out, so only a reset brings it back.
+func noPushLogin(head policydoc.Doc, name string) string {
+	host, _ := head.Hosts.Get(name)
+	user, ok := policydoc.TargetUser(host.Target)
+	if !ok || slices.Contains(policydoc.OwnerLogins(head), user+"@"+name) {
+		return ""
+	}
+	return fmt.Sprintf("your policy gives you no login there as %s, which pushes log in as, so it takes no push. Log in to it as root. %s", user, resetSteps)
 }
 
 // BehindLine names the servers that don't run the current policy, in the words that a push and status share, and is "" for
