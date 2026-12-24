@@ -56,9 +56,8 @@ type Server struct {
 	runs    int
 	// krlStatus is the exit status of the KRL listing script, 0 until a test says otherwise. The server runs no shell,
 	// so the script's own decision is the client's test to hold.
-	krlStatus    uint32
-	enrolled     string
-	enrollStatus uint32
+	krlStatus   uint32
+	enrollReply Reply
 	// scripted is what each other command prints and ends with, in the order that it is run, and the last answer is the one of
 	// every run after them.
 	scripted   map[string][]Reply
@@ -117,7 +116,14 @@ func (h *Server) TakeOnlyCertificatesFrom(ca ssh.PublicKey) {
 func (h *Server) AnswerEnroll(text string, status uint32) {
 	h.mu.Lock()
 	defer h.mu.Unlock()
-	h.enrolled, h.enrollStatus = text, status
+	h.enrollReply = Reply{Text: text, Status: status}
+}
+
+// RefuseEnroll has the enroll command fail with status 1 and stderr, as a root step that sudo refuses does.
+func (h *Server) RefuseEnroll(stderr string) {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	h.enrollReply = Reply{Status: 1, Stderr: stderr}
 }
 
 func (h *Server) ListKRLWith(status uint32) {
@@ -282,7 +288,7 @@ func (h *Server) answer(command string) (reply Reply, readsStdin bool) {
 	case strings.Contains(command, krlMarker):
 		return Reply{Status: h.krlStatus}, false
 	case strings.Contains(command, enrollMarker):
-		return Reply{Text: h.enrolled, Status: h.enrollStatus}, true
+		return h.enrollReply, true
 	}
 	if replies, ok := h.scripted[command]; ok && len(replies) > 0 {
 		return h.next(command, replies), true

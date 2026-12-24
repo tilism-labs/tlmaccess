@@ -2,7 +2,9 @@ package publish
 
 import (
 	"context"
+	"fmt"
 	"io"
+	"strings"
 
 	"golang.org/x/crypto/ssh"
 
@@ -10,6 +12,7 @@ import (
 	"github.com/tilism-labs/tlmaccess/internal/client/hosts"
 	"github.com/tilism-labs/tlmaccess/internal/hostanchor"
 	"github.com/tilism-labs/tlmaccess/internal/sigdoc"
+	"github.com/tilism-labs/tlmaccess/pkg/policydoc"
 )
 
 type sshReach struct {
@@ -58,14 +61,26 @@ func (r *sshReach) enrol(ctx context.Context, pinned ssh.PublicKey, anchor hosta
 	}
 	installed, err := enrol.Install(ctx, session, release)
 	if err != nil {
-		return hostanchor.Enrolled{}, err
+		return hostanchor.Enrolled{}, r.sudoAdvice(err)
 	}
 	if installed.Fresh {
 		say(r.out, "Installed Tilism Access on %s, which is %s.\n", r.name, installed.Target)
 	} else {
 		say(r.out, "%s has Tilism Access, and is %s.\n", r.name, installed.Target)
 	}
-	return enrol.Enroll(ctx, session, anchor)
+	enrolled, err := enrol.Enroll(ctx, session, anchor)
+	return enrolled, r.sudoAdvice(err)
+}
+
+// sudoAdvice adds to err, when sudo on the host asked for a password, the 2 ways on. Every root step is 1 `sudo -n`, which
+// never types a password, and only sudo's English message is recognised.
+func (r *sshReach) sudoAdvice(err error) error {
+	if err == nil || !strings.Contains(err.Error(), "sudo: a password is required") {
+		return err
+	}
+	user, host, _ := policydoc.SplitTarget(r.target)
+	return fmt.Errorf("%[1]w. sudo on %[2]s asks %[3]s for a password, and Tilism Access runs sudo with no terminal to type one. Either let %[3]s run sudo without one: as root on %[2]s, run visudo -f /etc/sudoers.d/tlmaccess and add the line %[4]q, which lets %[3]s run any command as root without a password, and which every push to %[2]s needs too on an account with no service. Or, if %[2]s lets root log in with your key, add it with --target root@%[5]s",
+		err, r.name, user, user+" ALL=(ALL) NOPASSWD: ALL", host)
 }
 
 func (r *sshReach) nudge(ctx context.Context) {
