@@ -80,7 +80,7 @@ func Commands() Table {
 		consoleMoveEntry(),
 		{Name: "host add", Sets: Owner, Args: "NAME", Summary: "pin a server, install and enrol it, and publish the policy that names it, in 1 approval",
 			Flags: []Flag{
-				{Name: "target", Kind: String, Value: "USER@HOST", Help: "where to reach the server, for a name that policy.yaml does not have yet"},
+				{Name: "target", Kind: String, Value: "USER@HOST", Help: "where to reach the server, for a name that policy.yaml does not have yet. USER logs in with your key and runs sudo with no password, through a sudoers line such as USER ALL=(ALL) NOPASSWD: ALL that you add with visudo -f /etc/sudoers.d/tlmaccess, which pushes need too on an account with no service. Or USER is root, where root logs in with your key"},
 				{Name: "fingerprint", Kind: String, Value: "SHA256:...", Help: "the fingerprint of the server's key, which you checked on the server, so that no question is asked"},
 				{Name: "release", Kind: String, Value: "DIR", Help: "the signed release to install on a server that has no Tilism Access, which the binary's release key must have signed"},
 				{Name: "service", Kind: String, Value: "URL", Help: "the https address that the server reaches the coordination service at, when this device reaches it by a name that the server can't use, such as a VPN or localhost name. The coordinator must serve that URL too, as a serve --service value with the same pin, and under a ca-sha256 pin its certificate must be valid for that name. It applies only to a server that is not enrolled yet"},

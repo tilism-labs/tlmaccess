@@ -696,6 +696,22 @@ func TestHostAddFailsWithoutLosingWhatItKnew(t *testing.T) {
 			t.Errorf("an enroll that failed left policy.yaml edited, a record or a policy:\n%s", a.policyBytes(t))
 		}
 	})
+	t.Run("an enroll whose sudo wants a password names the sudoers line and a root target", func(t *testing.T) {
+		t.Parallel()
+		a := newAddWorld(t)
+		a.vouch(t)
+		a.host.RefuseEnroll("sudo: a password is required\n")
+		policyBefore := a.policyBytes(t)
+		err := a.add(t, a.args(t))
+		for _, want := range []string{"visudo -f /etc/sudoers.d/tlmaccess", `"deploy ALL=(ALL) NOPASSWD: ALL"`, "every push to web1 needs too", "--target root@" + addHost} {
+			if err == nil || !strings.Contains(err.Error(), want) {
+				t.Fatalf("AddHost = %v, want an error that says %q", err, want)
+			}
+		}
+		if !bytes.Equal(a.policyBytes(t), policyBefore) || a.hostsBytes(t) != nil {
+			t.Errorf("an enroll that sudo refused left policy.yaml edited or a record:\n%s", a.policyBytes(t))
+		}
+	})
 	t.Run("a coordinator that refuses its keys after the record is saved", func(t *testing.T) {
 		t.Parallel()
 		a := newAddWorld(t)

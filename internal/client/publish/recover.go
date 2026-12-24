@@ -594,8 +594,9 @@ func tellUnpinned(w io.Writer, unpinned []string, addAgain []keyDocHost) {
 		say(w, "To add %s again, so that they can report, %s for each of them:\n", joinAnd(again), goOn)
 	}
 	// A server that has applied a grants document refuses to enrol again (access#339), and uninstall.sh keeps /etc/tlmaccess
-	// and /var/lib/tlmaccess, so a reinstall alone leaves it refusing. The first step names what has to go.
-	say(w, "%sRun tlmaccess host remove NAME. A reinstall keeps the server's enrolment, so clear it at the server as root: note the accounts under \"created\" in /var/lib/tlmaccess/state/accounts.json, run tlmaccess-apply rollback and then uninstall.sh, and delete /etc/tlmaccess, /var/lib/tlmaccess and each account you noted, with its home.\n", step)
+	// and /var/lib/tlmaccess, so a reinstall alone leaves it refusing. The first step names what has to go. The rollback is done
+	// at the server, so host remove skips it with --force: a server ahead of the backup refuses one from this device.
+	say(w, "%sRun tlmaccess host remove NAME --force. A reinstall keeps the server's enrolment, so clear it at the server as root: note the accounts under \"created\" in /var/lib/tlmaccess/state/accounts.json, run tlmaccess-apply rollback and then uninstall.sh, and delete /etc/tlmaccess, /var/lib/tlmaccess and each account you noted, with its home.\n", step)
 	say(w, "%sInstall Tilism Access on the server again with tlmaccess host add NAME --target USER@HOST over ssh.\n", next)
 }
 
