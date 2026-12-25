@@ -466,8 +466,11 @@ func (j *localJourney) resetAhead(ctx context.Context) error {
 	// uninstall.sh keeps the server's record of what it applied, and a server that keeps it refuses to enrol again until #339.
 	// It keeps the probe account too, which a new enrolment refuses to adopt without the record that it made it, and the
 	// rollback leaves the agent's account and its home, which a new enrolment reads as the server's own and refuses to grant.
+	// web2 runs logind, which keeps the user manager of the agent's login in agentAgain for up to UserStopDelaySec (10 s)
+	// after it ends, and userdel refuses an account that a process runs as, so the agent's account is retried for 30 s.
+	userdelAgent := `i=0; until userdel "$1"; do i=$((i+1)); [ "$i" -lt 30 ] || exit 1; sleep 1; done`
 	for _, argv := range [][]string{{"rm", "-rf", "/etc/tlmaccess", "/var/lib/tlmaccess"}, {"userdel", names.ProbeAccount},
-		{"userdel", localAccount}, {"rm", "-rf", "/home/" + localAccount}} {
+		{"sh", "-c", userdelAgent, "sh", localAccount}, {"rm", "-rf", "/home/" + localAccount}} {
 		if res, err := j.web2.c.Exec(ctx, lab.Cmd{Argv: argv}); err != nil || res.Exit != 0 {
 			return fmt.Errorf("clearing what %s stored, %s: %w: %s", localHost2, argv[0], err, tail([]byte(res.Combined())))
 		}
