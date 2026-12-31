@@ -150,6 +150,15 @@ func TestEnsureWritesNothingToStdout(t *testing.T) {
 	}
 }
 
+func TestEnsureSaysWhyAnAgentOutsideTheOwnersPolicyGetsNoCertificate(t *testing.T) {
+	r := newRqRig(t, rqOptions{otherHeadKey: true})
+	r.admin.StderrTerminal = true
+	code, stdout, stderr := r.runCommand("ensure", "--agent-dir", r.paths.Agent, "deploy.web1")
+	if want := "your owner's policy doesn't list this agent's key"; code != ExitFailed || stdout != "" || !strings.Contains(stderr, want) {
+		t.Errorf("ensure exited %d, wrote %q to stdout and %q to stderr, want exit %d, nothing on stdout and %q on stderr", code, stdout, stderr, ExitFailed, want)
+	}
+}
+
 func TestEnsureWithNobodyThereSaysItOnceAndRecordsIt(t *testing.T) {
 	state := filepath.Join(t.TempDir(), "owner")
 	r := ensureRun{args: []string{"web1"}, withState: true}

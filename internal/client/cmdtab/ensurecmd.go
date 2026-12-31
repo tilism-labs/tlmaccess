@@ -79,7 +79,10 @@ func agentEnsure(ctx context.Context, c *Call) error {
 		Admin:    admin,
 		Follow: func(ctx context.Context, key *keys.AgentKey) (policydoc.Doc, string, error) {
 			head, name, err := agentdir.FollowAs(ctx, paths.Agent, key, admin.Now())
-			return head.Doc(), name, err
+			if err != nil {
+				return policydoc.Doc{}, "", err
+			}
+			return head.Doc(), name, nil
 		},
 		Budget: ensure.AgentBudget,
 	}
