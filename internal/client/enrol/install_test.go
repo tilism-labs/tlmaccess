@@ -530,9 +530,9 @@ func TestInstallScriptsSurviveTheLoginShell(t *testing.T) {
 			t.Errorf("the %s command holds a single quote, a newline or a ! inside its 1 word, or does not end with it: %s", name, command)
 		}
 	}
-	verify, run := strings.Index(upgradeScript, "verify-release"), strings.Index(upgradeScript, `"$d"/install.sh`)
+	verify, run := strings.Index(upgradeScript, "verify-release"), strings.Index(upgradeScript, `; /bin/sh "$d"/install.sh`)
 	if verify < 0 || run < verify {
-		t.Errorf("the upgrade script runs install.sh at %d and verify-release at %d, want verify-release first", run, verify)
+		t.Errorf("the upgrade script has sh read install.sh at %d and runs verify-release at %d, want both, with verify-release first", run, verify)
 	}
 	if strings.Contains(installScript, "verify-release") {
 		t.Error("the install script runs verify-release, which a host with no tlmaccess-apply does not have")
@@ -553,6 +553,8 @@ func TestInstallScriptUnpacksAndRunsTheReleasesInstallerAndLeavesNothing(t *test
 	}{
 		{name: "an installer that succeeds", install: "#!/bin/sh\ncat \"$(dirname \"$0\")/payload\"\n", wantOut: "the payload\n"},
 		{name: "an installer that fails ends the script with its status", install: "#!/bin/sh\ncat \"$(dirname \"$0\")/payload\"; exit 3\n", wantExit: 3, wantOut: "the payload\n"},
+		// An interpreter that does not exist stands in for a noexec /tmp: the kernel can't start the file, and sh can read it.
+		{name: "an installer that the kernel can't start", install: "#!/nonexistent/sh\ncat \"$(dirname \"$0\")/payload\"\n", wantOut: "the payload\n"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {

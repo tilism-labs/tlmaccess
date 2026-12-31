@@ -37,12 +37,13 @@ const (
 	// the script ends. The archive carries uid 0 and gid 0, so the files are root's.
 	unpackScript = `set -eu; umask 077; d=$(mktemp -d); trap "rm -rf \"\$d\"" EXIT; trap "exit 1" HUP INT TERM; tar -xf - -C "$d"; `
 	// installScript runs the release's install.sh, for a host that has no tlmaccess-apply, which has no key that could judge the
-	// release. The owner's device verified it.
-	installScript = unpackScript + `"$d"/install.sh`
+	// release. The owner's device verified it. sh reads install.sh here and in upgradeScript, because a host may mount /tmp
+	// noexec, where the kernel starts no file.
+	installScript = unpackScript + `/bin/sh "$d"/install.sh`
 	// upgradeScript runs the installed `tlmaccess-apply verify-release` on the unpacked directory before anything of it runs,
 	// and stops when it refuses. The check is not a step of install.sh, because a tampered release ships an install.sh that
 	// skips it.
-	upgradeScript  = unpackScript + sbinSelect + `; "$b"/tlmaccess-apply verify-release "$d"; "$d"/install.sh`
+	upgradeScript  = unpackScript + sbinSelect + `; "$b"/tlmaccess-apply verify-release "$d"; /bin/sh "$d"/install.sh`
 	installCommand = rootShell + installScript + rootEnd
 	upgradeCommand = rootShell + upgradeScript + rootEnd
 
